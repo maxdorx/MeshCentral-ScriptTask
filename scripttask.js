@@ -45,9 +45,21 @@ module.exports.scripttask = function (parent) {
         pluginHandler.scripttask.installNavigation();
         try {
             var params = new URLSearchParams(window.location.search);
-            if (params.get('viewmode') === '43' && params.get('scripttaskplugin') === '1') {
+            var lastPage43 = null;
+            try { lastPage43 = window.localStorage.getItem('meshcentral.page43plugin'); } catch (error) { /* Storage can be disabled. */ }
+            var otherMarker = function (mine) { return ['endpointsecurity', 'inventoryplugin', 'scripttaskplugin', 'inventorytab', 'inventoryasset'].some(function (name) { return name.indexOf(mine) !== 0 && params.has(name); }); };
+            if (params.get('viewmode') === '43' && (params.get('scripttaskplugin') === '1' || (lastPage43 === 'scripttask' && !otherMarker('scripttask')))) {
                 pluginHandler.scripttask.openScriptTask();
             }
+            // MeshCentral's sign-in redirect keeps viewmode=43 but drops each plugin's
+            // own URL parameter. The plugin that was open last reopens itself; the
+            // shared plugin page is never left empty.
+            if (params.get('viewmode') === '43') window.setTimeout(function () {
+                var frame = document.getElementById('p43iframe');
+                var current = -1;
+                try { current = xxcurrentView; } catch (error) { /* Host page state is best effort. */ }
+                if (current === 43 && frame && !frame.getAttribute('src') && typeof go === 'function') go(1);
+            }, 2500);
         } catch (e) { }
     };
 
@@ -104,29 +116,31 @@ module.exports.scripttask = function (parent) {
         if (!enabled) pluginHandler.scripttask.setScriptTaskSelected(false);
     };
 
+    // ScriptTask is shown in MeshCentral's shared plugin page (43). While it is
+    // open, the page looks like a top-level page: no "My Server Plugins" header,
+    // back button or My Server sub-menu, and a "ScriptTask" heading styled like
+    // "My Devices". This is done with a class on <body> and one stylesheet,
+    // never by editing MeshCentral's elements, because other plugins on page 43
+    // save and restore those.
     obj.setScriptTaskHostChrome = function(enabled) {
-        var submenu = document.getElementById('ServerSubMenuSpan');
-        var content = document.getElementById('column_l');
-        if (enabled) {
-            if (submenu && !submenu.hasAttribute('data-scripttask-display')) {
-                submenu.setAttribute('data-scripttask-display', submenu.style.display || '');
-            }
-            if (submenu) submenu.style.setProperty('display', 'none', 'important');
-            if (content && !content.hasAttribute('data-scripttask-room')) {
-                content.setAttribute('data-scripttask-room', content.classList.contains('room4submenu') ? '1' : '0');
-            }
-            if (content) content.classList.remove('room4submenu');
-            return;
+        if (!document.body) return;
+        if (!document.getElementById('ScriptTaskHostStyle')) {
+            var style = document.createElement('style');
+            style.id = 'ScriptTaskHostStyle';
+            style.textContent = 'body.scripttask-page #p43 > h1:not([id$="Title"]), body.scripttask-page #p43BackButton, body.scripttask-page #ServerSubMenuSpan { display: none !important; }' +
+                ' body:not(.scripttask-page) #p43ScriptTaskTitle { display: none !important; }';
+            document.head.appendChild(style);
         }
-        if (submenu && submenu.hasAttribute('data-scripttask-display')) {
-            var display = submenu.getAttribute('data-scripttask-display');
-            if (display) submenu.style.display = display; else submenu.style.removeProperty('display');
-            submenu.removeAttribute('data-scripttask-display');
+        var page = document.getElementById('p43');
+        if (page && !document.getElementById('p43ScriptTaskTitle')) {
+            var modern = Boolean(document.getElementById('theme-stylesheet'));
+            var title = document.createElement(modern ? 'div' : 'h1');
+            title.id = 'p43ScriptTaskTitle';
+            if (modern) title.className = 'fs-4 fw-bold';
+            title.textContent = 'ScriptTask';
+            page.insertBefore(title, document.getElementById('p43iframe'));
         }
-        if (content && content.hasAttribute('data-scripttask-room')) {
-            content.classList.toggle('room4submenu', content.getAttribute('data-scripttask-room') === '1');
-            content.removeAttribute('data-scripttask-room');
-        }
+        document.body.classList.toggle('scripttask-page', enabled === true);
     };
 
     obj.setScriptTaskSelected = function(enabled) {
@@ -141,33 +155,26 @@ module.exports.scripttask = function (parent) {
             left.classList.toggle('lbbuttonsel', enabled === true);
             if (!enabled) left.classList.remove('lbbuttonsel2');
         }
+        if (enabled === true) {
+            // MeshCentral marks My Server for page 43, and other plugins may
+            // still be marked; only ScriptTask stays selected.
+            var clearOthers = function() {
+                ['MyDevices', 'MyAccount', 'MyEvents', 'MyFiles', 'MyUsers', 'MyServer', 'Inventory', 'EndpointSecurity'].forEach(function(name) {
+                    var m = document.getElementById('MainMenu' + name);
+                    if (m) m.classList.remove('fullselect', 'semiselect', 'style3sel');
+                    var l = document.getElementById('LeftMenu' + name);
+                    if (l) l.classList.remove('lbbuttonsel', 'lbbuttonsel2', 'active');
+                });
+            };
+            clearOthers();
+            window.setTimeout(clearOthers, 0);
+            window.setTimeout(clearOthers, 500);
+        }
     };
 
+    // The heading is part of setScriptTaskHostChrome; kept for callers.
     obj.setScriptTaskHeading = function(enabled) {
-        var title = document.getElementById('p43title');
-        var heading = title && title.parentNode;
-        if (!heading) return;
-        if (enabled) {
-            if (!heading.hasAttribute('data-scripttask-heading')) {
-                heading.setAttribute('data-scripttask-heading', heading.innerHTML);
-                heading.setAttribute('data-scripttask-heading-style', heading.getAttribute('style') || '');
-            }
-            heading.textContent = '';
-            heading.style.fontSize = '30px';
-            heading.style.lineHeight = '1.2';
-            heading.style.marginTop = '0';
-            heading.style.marginBottom = '0';
-            var label = document.createElement('span');
-            label.id = 'p43title';
-            label.textContent = 'ScriptTask';
-            heading.appendChild(label);
-        } else if (heading.hasAttribute('data-scripttask-heading')) {
-            heading.innerHTML = heading.getAttribute('data-scripttask-heading');
-            heading.removeAttribute('data-scripttask-heading');
-            var originalStyle = heading.getAttribute('data-scripttask-heading-style');
-            if (originalStyle) heading.setAttribute('style', originalStyle); else heading.removeAttribute('style');
-            heading.removeAttribute('data-scripttask-heading-style');
-        }
+        pluginHandler.scripttask.setScriptTaskHostChrome(enabled === true);
     };
 
     obj.fitScriptTaskFrame = function(enabled) {
@@ -213,6 +220,7 @@ module.exports.scripttask = function (parent) {
     };
 
     obj.openScriptTask = function() {
+        try { window.localStorage.setItem('meshcentral.page43plugin', 'scripttask'); } catch (error) { /* Storage can be disabled. */ }
         pluginHandler.scripttask.setScriptTaskUrlMarker(true);
         var frame = document.getElementById('p43iframe');
         var src = frame ? (frame.getAttribute('src') || '') : '';

@@ -135,13 +135,13 @@ test('browser template parses and preserves filtering focus', () => {
 
 test('browser template follows the active MeshCentral theme', () => {
     const template = fs.readFileSync(path.join(root, 'views', 'user.handlebars'), 'utf8');
-    assert.match(template, /id="scriptTaskTheme"/);
+    // The page copies MeshCentral's own stylesheets and follows its theme and night mode.
+    assert.match(template, /querySelectorAll\('head link\[rel~="stylesheet"\], head style'\)/);
     assert.match(template, /getElementById\('theme-stylesheet'\)/);
     assert.match(template, /parent\.getComputedStyle/);
-    assert.match(template, /--bs-body-bg/);
-    assert.match(template, /--bs-body-color/);
-    assert.match(template, /--bs-primary/);
-    assert.match(template, /new MutationObserver\(update\)/);
+    assert.match(template, /new MutationObserver\(adoptHost\)/);
+    assert.match(template, /classList\.toggle\('night'/);
+    assert.doesNotMatch(template, /--brand|--panel2/, 'no palette of its own');
     assert.match(template, /watchTheme\(\);refresh\(\)/);
     assert.doesNotMatch(template, /prefers-color-scheme/);
 });
@@ -184,7 +184,7 @@ test('Queue follows the selected script ID and can show jobs across all scripts'
 
 test('results use contained scrolling, pagination, and collapsed output', () => {
     const template = fs.readFileSync(path.join(root, 'views', 'user.handlebars'), 'utf8');
-    assert.match(template, /html,body\{height:100%;min-height:0;margin:0;overflow:hidden\}/);
+    assert.match(template, /html,body\{height:100%;min-height:0;overflow:hidden\}/);
     assert.match(template, /\.view\.results\{display:flex;flex-direction:column;overflow:hidden\}/);
     assert.match(template, /class="tablewrap"/);
     assert.match(template, /resultPageSize:50/);

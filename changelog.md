@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Known Issues]
 - Please submit issues via [GitHub](https://github.com/maxdorx/MeshCentral-ScriptTask/issues).
 
+## [1.0.13] - 2026-12-17
+### Changed
+- Follow MeshCentral's own look: the page uses MeshCentral's stylesheets, so headings, buttons, tables, dialogs and fonts match the classic or modern UI, the selected theme and night mode, including live theme changes.
+- Show a single **ScriptTask** heading in place of "My Server Plugins - ScriptTask", without the back button.
+### Fixed
+- Reopen ScriptTask after sign-in when it was the last plugin page open, and open My Devices if the plugin page would otherwise be blank.
+- Only ScriptTask is highlighted in the menu; My Server and other plugins are no longer marked as selected.
+
 ## [1.0.12] - 2026-11-23
 ### Fixed
 - Filter Queue by the selected script, with an All scripts control for the full fleet queue.
