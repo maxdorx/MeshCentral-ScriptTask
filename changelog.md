@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Known Issues]
 - Please submit issues via [GitHub](https://github.com/maxdorx/MeshCentral-ScriptTask/issues).
 
+## [1.0.15] - 2026-12-22
+### Changed
+- The menu order no longer depends on which plugin loads first: My Devices, Security, Inventory, ScriptTask.
+
 ## [1.0.14] - 2026-12-22
 ### Changed
 - Table columns are as wide as their data. Long values are shortened and show their full text on hover.

@@ -75,8 +75,9 @@ module.exports.scripttask = function (parent) {
             cell.title = 'Run and schedule scripts across devices';
                 cell.onmouseup = function() { return pluginHandler.scripttask.openScriptTask(); };
                 cell.onkeypress = function(e) { if (e.key == 'Enter') pluginHandler.scripttask.openScriptTask(); };
-                var devicesCell = document.getElementById('MainMenuMyDevices');
-                row.insertBefore(cell, devicesCell && devicesCell.parentNode === row ? devicesCell.nextSibling : row.querySelector('.topbar_td_end'));
+                // Menu order: My Devices, Security, Inventory, ScriptTask.
+                var anchor = document.getElementById('MainMenuInventory') || document.getElementById('MainMenuEndpointSecurity') || document.getElementById('MainMenuMyDevices');
+                row.insertBefore(cell, anchor && anchor.parentNode === row ? anchor.nextSibling : row.querySelector('.topbar_td_end'));
             }
         }
 
@@ -92,7 +93,8 @@ module.exports.scripttask = function (parent) {
                 item.removeAttribute('onkeypress');
                 item.innerHTML = '<i class="fa-solid fa-terminal me-2"></i>';
                 item.onclick = function(e) { if (e) e.preventDefault(); return pluginHandler.scripttask.openScriptTask(); };
-                devicesItem.parentNode.insertBefore(item, devicesItem.nextSibling);
+                var leftAnchor = document.getElementById('LeftMenuInventory') || document.getElementById('LeftMenuEndpointSecurity') || devicesItem;
+                leftAnchor.parentNode.insertBefore(item, leftAnchor.nextSibling);
             }
         }
         pluginHandler.scripttask.trackPluginFrame();
