@@ -123,7 +123,7 @@ test('server plugin page renders without the legacy user query parameter', async
 
 test('browser template parses and preserves filtering focus', () => {
     const template = fs.readFileSync(path.join(root, 'views', 'user.handlebars'), 'utf8');
-    const script = template.match(/<script>([\s\S]*?)<\/script>/);
+    const script = [...template.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1);
     assert.ok(script, 'inline application script');
     assert.doesNotThrow(() => new Function(script[1]));
     assert.match(template, /id="deviceSearch"/);
@@ -148,11 +148,11 @@ test('browser template follows the active MeshCentral theme', () => {
 
 test('Queue follows the selected script ID and can show jobs across all scripts', () => {
     const template = fs.readFileSync(path.join(root, 'views', 'user.handlebars'), 'utf8');
-    const source = template.match(/<script>([\s\S]*?)<\/script>/)[1];
+    const source = [...template.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
     const parent = { nodes: [], meshserver: { State: 2, send() {} } };
     const view = { innerHTML: '' };
     const browser = vm.createContext({
-        parent, view, window: { parent }, setInterval() {},
+        parent, view, window: { parent }, setInterval() {}, setTimeout() {}, hostPage: { copied() {}, ready() {} },
         document: { addEventListener() {} }, uploadInput: { addEventListener() {} }
     });
     vm.runInContext(source, browser);

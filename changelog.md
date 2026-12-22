@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Known Issues]
 - Please submit issues via [GitHub](https://github.com/maxdorx/MeshCentral-ScriptTask/issues).
 
+## [1.0.16] - 2026-12-22
+### Fixed
+- The page no longer flashes white or redraws when you open it. It appears once, in the current theme, and opens faster because the theme files are not downloaded again each time.
+
 ## [1.0.15] - 2026-12-22
 ### Changed
 - The menu order no longer depends on which plugin loads first: My Devices, Security, Inventory, ScriptTask.

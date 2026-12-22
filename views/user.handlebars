@@ -1,6 +1,61 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script>
+/* MeshCentral's styles, copied into this page. The page stays hidden until they
+   are in place, so it appears once and in the right colors. The main page keeps
+   the files in memory, so opening the next plugin does not download them again. */
+window.hostPage = (function () {
+    var root = document.documentElement, waiting = 0, copied = false, data = false, shown = false, styled = [], kept = {};
+    try { kept = window.parent.hostPageStyles = window.parent.hostPageStyles || {}; } catch (error) { /* Not inside MeshCentral. */ }
+    try { root.style.colorScheme = window.parent.getComputedStyle(window.frameElement).colorScheme; } catch (error) { /* Not inside MeshCentral. */ }
+    root.style.visibility = 'hidden';
+    function show() { if (shown) return; shown = true; root.style.visibility = ''; root.style.colorScheme = ''; }
+    function check() {
+        if (!copied || waiting > 0) return;
+        styled.splice(0).forEach(function (work) { work(); });
+        if (data) show(); else setTimeout(show, 500);
+    }
+    setTimeout(show, 2500); // Never stay hidden, even if a file does not load.
+    function load(style, href) {
+        style.href = href;
+        waiting++;
+        var counted = false, done = function () { if (!counted) { counted = true; waiting--; check(); } };
+        var known = typeof kept[href] === 'string' ? Promise.resolve(kept[href]) : fetch(href, { cache: 'force-cache', credentials: 'same-origin' }).then(function (reply) {
+            if (!reply.ok) throw new Error(String(reply.status));
+            return reply.text();
+        });
+        known.then(function (css) {
+            kept[href] = css;
+            if (style.href !== href) return done();
+            // Web fonts load on their own, so a slow font server does not hold up the page.
+            var fonts = '';
+            css = css.replace(/@import\s+url\([^)]*\)[^;]*;/g, function (rule) { fonts += rule; return ''; });
+            css = css.replace(/url\(\s*(['"]?)(?![a-z][a-z0-9+.-]*:|#|\/)([^'")]+)\1\s*\)/gi, function (all, quote, path) { return 'url("' + new URL(path, href).href + '")'; });
+            style.fonts.textContent = fonts;
+            style.textContent = css; // Applies at once: nothing is left to load.
+            done();
+        }).catch(function () {
+            style.addEventListener('load', done, { once: true });
+            style.textContent = '@import url("' + href + '");';
+        });
+    }
+    return {
+        load: load,
+        copy: function (link, before) {
+            var style = document.createElement('style');
+            style.fonts = document.createElement('style');
+            if (link.id) style.setAttribute('data-host-id', link.id);
+            before.parentNode.insertBefore(style.fonts, before);
+            before.parentNode.insertBefore(style, before);
+            load(style, link.href);
+            return style;
+        },
+        copied: function (work) { copied = true; if (work) styled.push(work); check(); },
+        ready: function () { data = true; check(); }
+    };
+})();
+</script>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ScriptTask</title>
 <style id="scriptTaskLayout">
 /* Layout only. Fonts, colors, buttons, tables, forms and dialogs come from
@@ -139,9 +194,8 @@ function adoptHost(){
       var layout=document.getElementById('scriptTaskLayout');
       Array.prototype.forEach.call(pd.querySelectorAll('head link[rel~="stylesheet"], head style'),function(node){
         if(/HostStyle$/.test(node.id||''))return;
-        var copy;
-        if(node.tagName==='LINK'){copy=document.createElement('link');copy.rel='stylesheet';copy.href=node.href;if(node.id)copy.setAttribute('data-host-id',node.id)}
-        else{copy=document.createElement('style');copy.textContent=node.textContent}
+        if(node.tagName==='LINK'){hostPage.copy(node,layout);return}
+        var copy=document.createElement('style');copy.textContent=node.textContent;
         document.head.insertBefore(copy,layout);
       });
       if(UI==='classic'){
@@ -156,8 +210,8 @@ function adoptHost(){
         Array.prototype.forEach.call(r.addedNodes,function(n){if(n.nodeType!==1)return;applyNative(n);Array.prototype.forEach.call(n.querySelectorAll('*'),applyNative)});
       })}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
     }
-    var theme=pd.getElementById('theme-stylesheet'),mine=document.querySelector('link[data-host-id="theme-stylesheet"]');
-    if(theme&&mine&&mine.href!==theme.href)mine.href=theme.href;
+    var theme=pd.getElementById('theme-stylesheet'),mine=document.querySelector('[data-host-id="theme-stylesheet"]');
+    if(theme&&mine&&mine.href!==theme.href)hostPage.load(mine,theme.href);
     var mode=pd.documentElement.getAttribute('data-bs-theme');
     if(mode)root.setAttribute('data-bs-theme',mode);else root.removeAttribute('data-bs-theme');
     document.body.classList.toggle('night',Boolean(pd.body&&pd.body.classList.contains('night')));
@@ -165,10 +219,10 @@ function adoptHost(){
     if(holder){var cs=parent.getComputedStyle(holder);document.body.style.color=cs.color;document.body.style.fontFamily=cs.fontFamily;document.body.style.fontSize=cs.fontSize}
   }catch(x){}
 }
-function watchTheme(){adoptHost();try{var pd=parent.document,pt=pd.getElementById('theme-stylesheet');new MutationObserver(adoptHost).observe(pd.documentElement,{attributes:true,attributeFilter:['class','data-bs-theme']});if(pd.body)new MutationObserver(adoptHost).observe(pd.body,{attributes:true,attributeFilter:['class']});if(pt){new MutationObserver(adoptHost).observe(pt,{attributes:true,attributeFilter:['href']});pt.addEventListener('load',adoptHost)}var own=document.querySelector('link[data-host-id="theme-stylesheet"]');if(own)own.addEventListener('load',adoptHost)}catch(x){}}
+function watchTheme(){adoptHost();hostPage.copied(adoptHost);try{var pd=parent.document,pt=pd.getElementById('theme-stylesheet');new MutationObserver(adoptHost).observe(pd.documentElement,{attributes:true,attributeFilter:['class','data-bs-theme']});if(pd.body)new MutationObserver(adoptHost).observe(pd.body,{attributes:true,attributeFilter:['class']});if(pt){new MutationObserver(adoptHost).observe(pt,{attributes:true,attributeFilter:['href']});pt.addEventListener('load',adoptHost)}var own=document.querySelector('[data-host-id="theme-stylesheet"]');if(own)own.addEventListener('load',adoptHost)}catch(x){}}
 function e(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}function send(a,d,attempt){attempt=Number(attempt)||0;var server=null;try{server=window.parent&&window.parent.meshserver}catch(x){}if(!server||server.State!==2||typeof server.send!=='function'){if(attempt<60){setTimeout(function(){send(a,d,attempt+1)},250)}else{notice('MeshCentral connection is unavailable.',true)}return}try{server.send(Object.assign({action:'plugin',plugin:'scripttask',pluginaction:a},d||{}))}catch(x){if(attempt<60){setTimeout(function(){send(a,d,attempt+1)},250)}else{notice('Could not send the request to MeshCentral.',true)}}}function script(){return st.item&&st.item.type==='script'?st.item:null}function ns(){return Array.isArray(parent.nodes)?parent.nodes.filter(function(n){return n&&n.mtype===2}):[]}function ms(){return parent.meshes||{}}function nodeName(id){var n=ns().find(function(x){return x._id===id});return n?n.name:id}function scriptName(id){var s=st.data.tree.find(function(x){return String(x._id)===String(id)});return s?s.name:id}
 function notice(m,bad){var x=document.getElementById('toast');x.textContent=m;x.className=nativeClass('toast'+(bad?' error':''),'div',null,UI)||('toast'+(bad?' error':''));x.style.display='block';clearTimeout(x.t);x.t=setTimeout(function(){x.style.display='none'},4500)}function refresh(){send('loadDashboard',{deploymentData:st.view==='schedules',queueData:st.view==='queue'})}window.scriptTaskRefresh=refresh;window.scriptTaskReceive=function(t,x){if(t==='dashboard'&&x.data){var scope=scheduleScope();st.data=Object.assign({},st.data,x.data);var id=st.item&&String(st.item._id);st.item=st.data.tree.find(function(i){return String(i._id)===id})||null;if(scope!==scheduleScope())resetScriptSelections();draw()}else if(t==='script'&&x.script){editor(x.script)}else if(t==='operation'){notice(x.message||'Done.',!x.ok);if(x.ok){closeModal();setTimeout(refresh,150)}}};
-function tab(v){st.view=v;document.querySelectorAll('.tab').forEach(function(x){x.classList.toggle('active',x.dataset.tab===v)});drawView();if(v==='schedules'||v==='queue')refresh()}function draw(){drawTree();drawHead();document.querySelectorAll('[data-edit]').forEach(function(x){x.classList.toggle('hidden',(st.data.permissions||{}).edit===false)});drawView()}
+function tab(v){st.view=v;document.querySelectorAll('.tab').forEach(function(x){x.classList.toggle('active',x.dataset.tab===v)});drawView();if(v==='schedules'||v==='queue')refresh()}function draw(){setTimeout(hostPage.ready,0);drawTree();drawHead();document.querySelectorAll('[data-edit]').forEach(function(x){x.classList.toggle('hidden',(st.data.permissions||{}).edit===false)});drawView()}
 function drawTree(){var q=(document.getElementById('scriptSearch').value||'').toLowerCase(),h='';(st.data.tree||[]).forEach(function(i){if(q&&((i.name||'')+' '+(i.path||'')).toLowerCase().indexOf(q)<0)return;var d=(String(i.path||'').match(/\//g)||[]).length+(i.type==='script'?1:0),on=st.item&&String(st.item._id)===String(i._id);h+='<button class="treeitem '+(on?'active':'')+'" style="padding-left:'+(8+d*16)+'px" onclick="pick(\''+e(i._id)+'\')" title="'+e(i.path)+'"><span>'+(i.type==='folder'?'📁':'📄')+'</span><span class="name">'+e(i.name)+'</span>'+(i.type==='script'?'<span class="badge">'+e(i.filetype)+'</span>':'')+'</button>'});document.getElementById('scriptTree').innerHTML=h||'<div class="empty">No scripts found.</div>';document.getElementById('scriptCount').textContent=(st.data.tree||[]).filter(function(i){return i.type==='script'}).length}function pick(id){var scope=scheduleScope();st.item=st.data.tree.find(function(i){return String(i._id)===String(id)})||null;if(scope!==scheduleScope())resetScriptSelections();st.resultPage=1;draw()}
 function resetScriptSelections(){
     st.scheduleIds.clear();
