@@ -1,6 +1,6 @@
 {
   "name": "meshcentral-scripttask",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "private": true,
   "scripts": {
     "test": "node --test --test-isolation=none",
