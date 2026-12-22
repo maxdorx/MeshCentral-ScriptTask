@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Known Issues]
 - Please submit issues via [GitHub](https://github.com/maxdorx/MeshCentral-ScriptTask/issues).
 
+## [1.0.18] - 2026-12-23
+### Fixed
+- The name of the selected script or folder was shown too large and in grey.
+- A selected folder no longer repeats its own name as its location.
+
 ## [1.0.17] - 2026-12-23
 ### Fixed
 - The ScriptTask icon in the side menu was blank in the classic interface.

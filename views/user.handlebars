@@ -76,7 +76,7 @@ button:disabled{cursor:not-allowed}
 html.st-classic .treeitem{border:0;background:none;color:inherit;padding:4px 6px;cursor:pointer}
 html.st-classic .treeitem.active{font-weight:bold;text-decoration:underline}
 .treeitem .name{overflow:hidden;text-overflow:ellipsis}
-.hero{padding:6px 0;display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:12px}
+.hero{padding:6px 10px;display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:12px}
 .hero>div{display:flex;align-items:baseline;gap:8px;min-width:0}.hero h2{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hero .muted:not(:empty)::before{content:'\00B7';margin-right:8px}
 .tabs{display:flex;flex:0 0 auto}
@@ -127,7 +127,7 @@ html.st-classic .modalhead button{border:0;background:none;color:inherit;font-si
 </style></head>
 <body><main class="app"><header class="top"><div class="subtitle">Run, schedule and audit scripts across your devices.</div><div class="toolbar"><button data-edit onclick="newScript()">New script</button><button data-edit onclick="newFolder()">New folder</button><button data-edit onclick="uploadInput.click()">Upload</button><button data-edit id="renameBtn" onclick="renameItem()" disabled>Rename</button><button data-edit id="editBtn" onclick="editScript()" disabled>Edit</button><button data-edit id="deleteBtn" class="danger" onclick="deleteItem()" disabled>Delete</button><button id="downloadBtn" onclick="downloadScript()" disabled>Download</button><button onclick="refresh()">Refresh</button><input id="uploadInput" type="file" multiple hidden accept=".ps1,.bat,.bash,.sh"></div></header>
 <section class="layout"><aside class="panel sidebar"><div class="panelhead"><h2>Scripts</h2><span class="badge" id="scriptCount">0</span></div><div style="padding:10px"><input class="search" id="scriptSearch" placeholder="Search scripts" oninput="drawTree()"></div><div class="tree" id="scriptTree"><div class="empty">Loading…</div></div></aside>
-<section class="panel content"><div class="hero"><div><h2 id="selectedTitle" class="emptytitle">Select a script</h2><div id="selectedPath" class="muted">Choose a script from the library to run or inspect it.</div></div><span id="selectedType" class="badge hidden"></span></div><nav class="tabs"><button class="tab active" data-tab="run" onclick="tab('run')">Run</button><button class="tab" data-tab="results" onclick="tab('results')">Results</button><button class="tab" data-tab="schedules" onclick="tab('schedules')">Deployments</button><button class="tab" data-tab="queue" onclick="tab('queue')">Queue</button><button class="tab" data-tab="variables" onclick="tab('variables')">Variables</button></nav><div class="view" id="view"></div></section></section></main>
+<section class="panel content"><div class="hero"><div><h2 id="selectedTitle" class="selectedtitle emptytitle">Select a script</h2><div id="selectedPath" class="muted">Choose a script from the library to run or inspect it.</div></div><span id="selectedType" class="badge hidden"></span></div><nav class="tabs"><button class="tab active" data-tab="run" onclick="tab('run')">Run</button><button class="tab" data-tab="results" onclick="tab('results')">Results</button><button class="tab" data-tab="schedules" onclick="tab('schedules')">Deployments</button><button class="tab" data-tab="queue" onclick="tab('queue')">Queue</button><button class="tab" data-tab="variables" onclick="tab('variables')">Variables</button></nav><div class="view" id="view"></div></section></section></main>
 <div class="toast" id="toast" role="status"></div><div class="modalback" id="modalBack" onclick="if(event.target===this)closeModal()"><section class="st-dialog" role="dialog" aria-modal="true"><div class="modalhead"><h2 id="modalTitle"></h2><button onclick="closeModal()" aria-label="Close">✕</button></div><div class="modalbody" id="modalBody"></div><div class="modalfoot" id="modalFoot"></div></section></div>
 <script>
 'use strict';
@@ -165,7 +165,7 @@ function nativeClass(value,tag,type,ui,ctx){
     if(has('modalfoot'))add.push('modal-footer');
     if(has('toast'))add.push('show px-3 py-2',has('error')?'text-bg-danger':'');
     if(tag==='h2'&&ctx.modalHead)add.push('modal-title');
-    if((tag==='h2'||tag==='h3')&&!t.length&&!ctx.modalHead)add.push(tag==='h2'?'h5':'h6');
+    if((tag==='h2'||tag==='h3')&&(!t.length||has('emptytitle')||has('selectedtitle'))&&!ctx.modalHead)add.push(tag==='h2'?'h5':'h6');
   }else if(ui==='classic'){
     if(has('tabs'))add.push('dtab');
     if(has('panelhead'))add.push('areaHead');
@@ -229,7 +229,9 @@ function resetScriptSelections(){
     st.queueIds.clear();
     st.queueAllScripts=false;
 }
-function isSharedRoot(i){return!!(i&&i.type==='folder'&&i.path==='Shared')}function drawHead(){var i=st.item,s=script(),t=document.getElementById('selectedType'),root=isSharedRoot(i);document.getElementById('selectedTitle').textContent=i?i.name:'Select a script';document.getElementById('selectedPath').textContent=i?(i.path||'Shared'):'Choose a script from the library to run or inspect it.';t.textContent=s?s.filetype.toUpperCase():i?'Folder':'';t.classList.toggle('hidden',!i);document.getElementById('renameBtn').disabled=!i||root;document.getElementById('editBtn').disabled=!s;document.getElementById('deleteBtn').disabled=!i||root;document.getElementById('downloadBtn').disabled=!s}
+// Where the item is stored. A folder's own path ends with its name, so only its parent is shown.
+function itemLocation(i){var p=i.path||'Shared';return i.type==='folder'?p.split('/').slice(0,-1).join('/'):p}
+function isSharedRoot(i){return!!(i&&i.type==='folder'&&i.path==='Shared')}function drawHead(){var i=st.item,s=script(),t=document.getElementById('selectedType'),root=isSharedRoot(i);var title=document.getElementById('selectedTitle');title.textContent=i?i.name:'Select a script';title.title=i?i.name:'';title.classList.toggle('emptytitle',!i);title.classList.toggle('text-body-secondary',!i&&UI==='modern');document.getElementById('selectedPath').textContent=i?itemLocation(i):'Choose a script from the library to run or inspect it.';t.textContent=s?s.filetype.toUpperCase():i?'Folder':'';t.classList.toggle('hidden',!i);document.getElementById('renameBtn').disabled=!i||root;document.getElementById('editBtn').disabled=!s;document.getElementById('deleteBtn').disabled=!i||root;document.getElementById('downloadBtn').disabled=!s}
 function drawView(){
     var panel=st.view==='schedules'?st.scheduleMode:st.view;
     var previous=view.dataset.panel===panel?view.querySelector('.tablewrap'):null;
