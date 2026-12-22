@@ -91,7 +91,8 @@ module.exports.scripttask = function (parent) {
                 item.removeAttribute('data-target');
                 item.removeAttribute('onmouseup');
                 item.removeAttribute('onkeypress');
-                item.innerHTML = '<i class="fa-solid fa-terminal me-2"></i>';
+                // The classic UI has no icon font.
+                item.innerHTML = document.getElementById('theme-stylesheet') ? '<i class="fa-solid fa-terminal me-2"></i>' : '<svg viewBox="0 0 24 24" width="38" height="38" style="margin:18px" fill="#2f7ed8" aria-hidden="true"><path d="m3 5 2-2 9 9-9 9-2-2 7-7zM12 18h9v3h-9z"/></svg>';
                 item.onclick = function(e) { if (e) e.preventDefault(); return pluginHandler.scripttask.openScriptTask(); };
                 var leftAnchor = document.getElementById('LeftMenuInventory') || document.getElementById('LeftMenuEndpointSecurity') || devicesItem;
                 leftAnchor.parentNode.insertBefore(item, leftAnchor.nextSibling);

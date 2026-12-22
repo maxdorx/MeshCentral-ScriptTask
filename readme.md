@@ -21,7 +21,7 @@ Install with this plugin configuration URL:
 https://raw.githubusercontent.com/maxdorx/MeshCentral-ScriptTask/master/config.json
 ```
 
-Restart MeshCentral after installation or upgrade. ScriptTask then appears in the main navigation bar. The page follows MeshCentral's classic or modern UI, including the selected theme and night mode.
+Restart MeshCentral after installation or upgrade. ScriptTask then appears in the main navigation bar, after My Devices, Security and Inventory if those plugins are installed. The page follows MeshCentral's classic or modern UI, including the selected theme and night mode.
 
 ## Main workflow
 
