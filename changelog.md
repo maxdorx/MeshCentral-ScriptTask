@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Known Issues]
 - None. Please feel free to submit an issue via [GitHub](https://github.com/ryanblenis/MeshCentral-ScriptTask) if you find anything.
 
+## [2.2.1] - 2026-12-23
+Restart MeshCentral after this update. Scripts, variables, active schedules and results are converted on the first start. Make a backup of the database first: older versions cannot read the converted schedules.
+### Added
+- New interface in the main menu with the pages **Scripts**, **Activity**, **Schedules** and **Settings**. It follows the theme and night mode of the classic and modern MeshCentral UI. Each device keeps its own **ScriptTask** tab.
+- Run scripts on devices, device groups or tags. Schedules for a group or tag include devices that are added later.
+- Results show the output, the error text and the exit code, grouped by run. Failed devices can be run again, a run can be canceled, and results can be exported as CSV.
+- Time limit for each run. The script and the programs it started are stopped after it.
+- Choose whether a run waits for offline devices or skips them.
+- Values that a script asks for each time it runs: text, number, list or password.
+- Description, folder, time limit and earlier versions for each script.
+- Email when a run ends, through the mail server that is set up in MeshCentral.
+- Permissions to view, run and manage scripts, and to manage settings and variables.
+- Save all results or only failures, choose how long results are kept, and delete scripts and runs, several at once.
+### Changed
+- MeshCentral 1.2.5 or newer is required.
+- A schedule is one record for all its devices, and it runs with the rights of the user who saved it.
+- Only names such as `#SITE#` are replaced in scripts. Other text between two `#` characters, such as comments and color codes, is left alone.
+### Fixed
+- The output was lost when a script wrote an error, and most exit codes were ignored.
+- A script could run a second time when the device restarted or lost its connection.
+- Results and actions are limited to devices the user may access.
+- The agent module accepts jobs only from the MeshCentral server.
+
 ## [0.0.20] - 2025-01-08
 ### Fixed
 - Merge PR fixing MeshCentral 1.1.35+ compatibility

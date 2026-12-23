@@ -1,60 +1,93 @@
-# MeshCentral-ScriptTask
+# MeshCentral ScriptTask
 
-A script running plugin for the [MeshCentral2](https://github.com/Ylianst/MeshCentral) Project. The plugin supports PowerShell, BAT, and Bash scripts. Windows, MacOS, and Linux endpoints are all supported. PowerShell can be run on any OS that has PowerShell installed, not just Windows.
+ScriptTask runs scripts on many [MeshCentral](https://github.com/Ylianst/MeshCentral) devices at once, now or on a schedule. It supports PowerShell, Windows Batch and Bash, and keeps the output, error text and exit code of every device.
 
-## Important Note
-**This plugin now supports NeDB and MongoDB**
+## Requirements
 
-## Installation
+- MeshCentral 1.2.5 or newer
+- Plugins enabled in MeshCentral:
 
- Pre-requisite: First, make sure you have plugins enabled for your MeshCentral installation:
->     "plugins": {
->          "enabled": true
->     },
-Restart your MeshCentral server after making this change.
+```json
+"plugins": {
+  "enabled": true
+}
+```
 
- To install, simply add the plugin configuration URL when prompted:
- `https://raw.githubusercontent.com/ryanblenis/MeshCentral-ScriptTask/master/config.json`
+Install with this plugin configuration URL:
 
-## Features
-- Add scripts to a central store
-- Run scripts on single or multiple endpoints simultaneously
--- Supports PowerShell, BAT, and Bash scripts
-- Review the return status / value of completed scripts
--- Returns text or parses returned JSON for easy viewing
-- Schedule scripts for future runs on either a one-time or interval basis (minutes, hourly, daily, weekly)
-- View schedules and histories based on either node (endpoint) or script
-- Dead job detection with script replay
+```text
+https://raw.githubusercontent.com/ryanblenis/MeshCentral-ScriptTask/master/config.json
+```
 
-## Usage Notes
-- *Run* schedules and runs the job instantly.
-- *Schedule* puts the events into a queue.
-- Queues are checked / run every minute.
-- Scheduled jobs only show the *next* scheduled job at any given time.
-- History is limited to 200 events per node/script in the viewport.
-- Historical events that have completed will delete after 90 days.
-- Jobs only run when the endpoint agent is online. They do *not* queue to the agent when offline, then run at the specified time.
-- Scripts are cached on the clients and verified via hash at runtime for the latest version.
+Restart MeshCentral after installation or upgrade. ScriptTask then appears in the main navigation bar, after My Devices, Security and Inventory if those plugins are installed. The page follows MeshCentral's classic or modern UI, including the selected theme and night mode.
 
-## Variables
-- Variables can be assigned to the following scopes: Global, Script, Mesh, and Node
-- Variables with the same name will override each other in the above order (ex. Global variable testVariable will be overridden by Script variable testVariable will be overridden by Mesh variable Test will be overridden by Node variable testVariable if they exist and apply to the node running the script)
-- Variables found in a script which do not correspond with a defined variable will be replaced with VAR_NOT_FOUND
-- Variables are assigned during job dispatch (e.g. when the job is sent to the node), so the latest script and variable values will be accounted for, should they have changed since a job or scheduled job were defined.
-- Variables in scripts must be defined by hashtags on both sides and not contain spaces. (E.g. #myVar#)
+## Pages
 
-## Getting Started
-Drag and drop some of your favorite admin scripts on the file tree. You'll then be able to run them immediately on endpoints (nodes).
+- **Scripts**: all scripts with their last result. Select a script to edit it, or **Run** to start it.
+- **Activity**: every run, with the result for each device. Retry failed devices, cancel a run or export it as CSV.
+- **Schedules**: repeating and one-time schedules with their next run and last result.
+- **Settings**: defaults, email and variables.
 
-## Upcoming Features
-- Take action on the results of a script
-- Variable replacement
+Each device also has a **ScriptTask** tab under **Plugins** on its own page.
 
-## Other Information
-This is fairly new and in beta. Testing was mostly done in the latest Chrome and Firefox. No attempt was made to be compatible with older IE browsers. Endpoint testing was done on Windows 10 (1903) and OS X 10.13.
+## Run a script
 
-## Screenshots
-![Device Page](https://user-images.githubusercontent.com/1929277/71248033-f4519b00-22e7-11ea-9aa6-ef22e0b9fdb2.png)
-![Script Editor](https://user-images.githubusercontent.com/1929277/71248034-f4519b00-22e7-11ea-8ab4-ccad3e959a1a.png)
-![Schedule Screen](https://user-images.githubusercontent.com/1929277/71248469-e7817700-22e8-11ea-9121-a215de160e0e.png)
+1. Select **Run** next to the script.
+2. Choose devices, device groups or tags. Only devices that can run the script are listed.
+3. Enter the values the script asks for, if any.
+4. Choose now, a set time or a repeating schedule. You can also set the time limit, what happens with offline devices, which results are saved, and whether an email is sent.
+5. Check the summary and start.
 
+| Status | Meaning |
+| --- | --- |
+| Succeeded | The script ended with exit code 0 and wrote no errors. |
+| Failed | The script ended with another exit code or wrote to the error stream. |
+| Timed out | The script was stopped at the time limit, together with the programs it started. |
+| Interrupted | The device or its agent restarted before the script finished. The script is not started again. |
+| Waiting | The device is offline. The script starts when it reconnects. |
+| Skipped | The device was offline, or did not come online in time. |
+| Canceled | A user canceled the run. |
+
+Schedules for a device group or tag include devices that are added later. A schedule runs with the rights of the user who saved it last. Changing a schedule to skip offline devices, or deleting it, cancels its devices that still wait from earlier runs.
+
+## Values and variables
+
+Write `#NAME#` in capital letters in a script to ask for a value each time it runs. In the script's details you can set the question, a default and the kind: text, number, list or password. Passwords are not shown again and are removed from a run when it ends. A schedule keeps its password in the MeshCentral database until the schedule is deleted.
+
+Values that are the same for many runs can be saved as variables in **Settings**. If a variable is set more than once, the most specific one applies: device, then device group, then script, then all devices. A name without a value is replaced with `VAR_NOT_FOUND`. Other text between two `#` characters, such as comments and color codes, is not changed.
+
+## Email
+
+ScriptTask uses the mail server from MeshCentral's `config.json` (`smtp`, `sendgrid` or `sendmail`). Set the address in **Settings** and select **Send test email** to check it. Emails list the failed devices and their exit codes, but no output.
+
+## Access control
+
+ScriptTask adds four permissions, which can be set for users and user groups:
+
+| Permission | Allows | Default |
+| --- | --- | --- |
+| View ScriptTask | See scripts, results and schedules | Allowed |
+| Run scripts | Run and schedule scripts | Allowed |
+| Manage scripts | Create, edit and delete scripts | Denied |
+| Manage settings and variables | Change settings, email and variables | Denied |
+
+Results are only shown for devices the user can see. A script only runs on devices where the user has remote-command rights and terminal access is not blocked. A schedule can be changed by its owner and by users who can see all its devices.
+
+## Storage
+
+- Data is kept in `meshcentral-data/plugin-scripttask.db` (NeDB) or in the `plugin_scripttask` collection (MongoDB), separately for each MeshCentral domain.
+- Results are kept for 90 days. This can be changed in **Settings**, where **Clear activity** deletes all finished runs.
+- For schedules that run often, set **Save results** to **Only failures**. Successful devices are still counted and listed, but their output is not saved.
+- The script and output files on a device are removed after each run. Output of more than 512 KB is shortened.
+
+## Upgrade from version 0.0.20 or older
+
+Scripts, variables, active schedules and results are converted when MeshCentral starts. Make a backup of the database first, because older versions cannot read the converted schedules.
+
+## Safety notes
+
+Scripts execute with the MeshAgent service account's privileges, which are commonly administrative/root. Give the **Run scripts** permission only to administrators, and try a new script on a few devices first.
+
+## Supported databases and platforms
+
+NeDB and MongoDB are supported. Batch runs on Windows, Bash on macOS and Linux, and PowerShell on Windows and on macOS and Linux devices with PowerShell 7.

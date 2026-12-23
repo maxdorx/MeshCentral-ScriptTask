@@ -7,6 +7,9 @@
 
 "use strict";
 
+const createRuns = require('./lib/runs');
+const migrate = require('./lib/migrate');
+
 module.exports.scripttask = function (parent) {
     var obj = {};
     obj.parent = parent;
@@ -15,13 +18,240 @@ module.exports.scripttask = function (parent) {
     obj.intervalTimer = null;
     obj.debug = obj.meshServer.debug;
     obj.VIEWS = __dirname + '/views/';
-    obj.exports = [      
-        'onDeviceRefreshEnd',
+    obj.exports = [
+        'onWebUIStartupEnd',
+        'installNavigation',
+        'trackPluginFrame',
+        'fitScriptTaskFrame',
+        'setScriptTaskHostChrome',
+        'setScriptTaskUrlMarker',
+        'setScriptTaskHeading',
+        'setScriptTaskSelected',
+        'openScriptTask',
+        'goPageStart',
         'resizeContent',
-        'historyData',
-        'variableData',
+        'onDeviceRefreshEnd',
+        'pageData',
+        'refreshData',
         'malix_triggerOption'
     ];
+
+    // ScriptTask is a fleet tool. Use MeshCentral's shared server-plugin page
+    // (view 43), just like the Inventory plugin, instead of creating a private
+    // page number that the host router does not know about.
+    obj.onWebUIStartupEnd = function() {
+        pluginHandler.scripttask.installNavigation();
+        try {
+            var params = new URLSearchParams(window.location.search);
+            var lastPage43 = null;
+            try { lastPage43 = window.localStorage.getItem('meshcentral.page43plugin'); } catch (error) { /* Storage can be disabled. */ }
+            var otherMarker = function (mine) { return ['endpointsecurity', 'inventoryplugin', 'scripttaskplugin', 'inventorytab', 'inventoryasset'].some(function (name) { return name.indexOf(mine) !== 0 && params.has(name); }); };
+            if (params.get('viewmode') === '43' && (params.get('scripttaskplugin') === '1' || (lastPage43 === 'scripttask' && !otherMarker('scripttask')))) {
+                pluginHandler.scripttask.openScriptTask();
+            }
+            // MeshCentral's sign-in redirect keeps viewmode=43 but drops each plugin's
+            // own URL parameter. The plugin that was open last reopens itself; the
+            // shared plugin page is never left empty.
+            if (params.get('viewmode') === '43') window.setTimeout(function () {
+                var frame = document.getElementById('p43iframe');
+                var current = -1;
+                try { current = xxcurrentView; } catch (error) { /* Host page state is best effort. */ }
+                if (current === 43 && frame && !frame.getAttribute('src') && typeof go === 'function') go(1);
+            }, 2500);
+        } catch (e) { }
+    };
+
+    obj.installNavigation = function() {
+        if (document.getElementById('MainMenuScriptTask') == null) {
+            var row = document.querySelector('#MainMenuSpan tr');
+            if (row) {
+            var cell = document.createElement('td');
+            cell.id = 'MainMenuScriptTask';
+            cell.className = 'topbar_td style3x';
+            cell.tabIndex = 0;
+            cell.textContent = 'ScriptTask';
+            cell.title = 'Run and schedule scripts across devices';
+                cell.onmouseup = function() { return pluginHandler.scripttask.openScriptTask(); };
+                cell.onkeypress = function(e) { if (e.key == 'Enter') pluginHandler.scripttask.openScriptTask(); };
+                // Menu order: My Devices, Security, Inventory, ScriptTask.
+                var anchor = document.getElementById('MainMenuInventory') || document.getElementById('MainMenuEndpointSecurity') || document.getElementById('MainMenuMyDevices');
+                row.insertBefore(cell, anchor && anchor.parentNode === row ? anchor.nextSibling : row.querySelector('.topbar_td_end'));
+            }
+        }
+
+        if (document.getElementById('LeftMenuScriptTask') == null) {
+            var devicesItem = document.getElementById('LeftMenuMyDevices');
+            if (devicesItem && devicesItem.parentNode) {
+                var item = devicesItem.cloneNode(false);
+                item.id = 'LeftMenuScriptTask';
+                item.title = 'ScriptTask';
+                item.className = devicesItem.className.replace(/lbbuttonsel/g, '').replace(/active/g, '');
+                item.removeAttribute('data-target');
+                item.removeAttribute('onmouseup');
+                item.removeAttribute('onkeypress');
+                // The classic UI has no icon font.
+                item.innerHTML = document.getElementById('theme-stylesheet') ? '<i class="fa-solid fa-terminal me-2"></i>' : '<svg viewBox="0 0 24 24" width="38" height="38" style="margin:18px" fill="#2f7ed8" aria-hidden="true"><path d="m3 5 2-2 9 9-9 9-2-2 7-7zM12 18h9v3h-9z"/></svg>';
+                item.onclick = function(e) { if (e) e.preventDefault(); return pluginHandler.scripttask.openScriptTask(); };
+                var leftAnchor = document.getElementById('LeftMenuInventory') || document.getElementById('LeftMenuEndpointSecurity') || devicesItem;
+                leftAnchor.parentNode.insertBefore(item, leftAnchor.nextSibling);
+            }
+        }
+        pluginHandler.scripttask.trackPluginFrame();
+    };
+
+    obj.setScriptTaskUrlMarker = function(enabled) {
+        try {
+            if (typeof urlargs === 'object' && urlargs != null) {
+                if (enabled) urlargs.scripttaskplugin = '1';
+                else delete urlargs.scripttaskplugin;
+            }
+            var url = new URL(window.location.href);
+            if (enabled) {
+                url.searchParams.set('viewmode', '43');
+                url.searchParams.set('scripttaskplugin', '1');
+            } else {
+                url.searchParams.delete('scripttaskplugin');
+            }
+            window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+        } catch (e) { }
+        if (!enabled) pluginHandler.scripttask.setScriptTaskSelected(false);
+    };
+
+    // ScriptTask is shown in MeshCentral's shared plugin page (43). While it is
+    // open, the page looks like a top-level page: no "My Server Plugins" header,
+    // back button or My Server sub-menu, and a "ScriptTask" heading styled like
+    // "My Devices". This is done with a class on <body> and one stylesheet,
+    // never by editing MeshCentral's elements, because other plugins on page 43
+    // save and restore those.
+    obj.setScriptTaskHostChrome = function(enabled) {
+        if (!document.body) return;
+        if (!document.getElementById('ScriptTaskHostStyle')) {
+            var style = document.createElement('style');
+            style.id = 'ScriptTaskHostStyle';
+            style.textContent = 'body.scripttask-page #p43 > h1:not([id$="Title"]), body.scripttask-page #p43BackButton, body.scripttask-page #ServerSubMenuSpan { display: none !important; }' +
+                ' body:not(.scripttask-page) #p43ScriptTaskTitle { display: none !important; }';
+            document.head.appendChild(style);
+        }
+        var page = document.getElementById('p43');
+        if (page && !document.getElementById('p43ScriptTaskTitle')) {
+            var modern = Boolean(document.getElementById('theme-stylesheet'));
+            var title = document.createElement(modern ? 'div' : 'h1');
+            title.id = 'p43ScriptTaskTitle';
+            if (modern) title.className = 'fs-4 fw-bold';
+            title.textContent = 'ScriptTask';
+            page.insertBefore(title, document.getElementById('p43iframe'));
+        }
+        document.body.classList.toggle('scripttask-page', enabled === true);
+    };
+
+    obj.setScriptTaskSelected = function(enabled) {
+        var top = document.getElementById('MainMenuScriptTask');
+        if (top) {
+            top.classList.toggle('style3sel', enabled === true);
+            if (!enabled) top.classList.remove('fullselect', 'semiselect');
+        }
+        var left = document.getElementById('LeftMenuScriptTask');
+        if (left) {
+            left.classList.toggle('active', enabled === true);
+            left.classList.toggle('lbbuttonsel', enabled === true);
+            if (!enabled) left.classList.remove('lbbuttonsel2');
+        }
+        if (enabled === true) {
+            // MeshCentral marks My Server for page 43, and other plugins may
+            // still be marked; only ScriptTask stays selected.
+            var clearOthers = function() {
+                ['MyDevices', 'MyAccount', 'MyEvents', 'MyFiles', 'MyUsers', 'MyServer', 'Inventory', 'EndpointSecurity'].forEach(function(name) {
+                    var m = document.getElementById('MainMenu' + name);
+                    if (m) m.classList.remove('fullselect', 'semiselect', 'style3sel');
+                    var l = document.getElementById('LeftMenu' + name);
+                    if (l) l.classList.remove('lbbuttonsel', 'lbbuttonsel2', 'active');
+                });
+            };
+            clearOthers();
+            window.setTimeout(clearOthers, 0);
+            window.setTimeout(clearOthers, 500);
+        }
+    };
+
+    // The heading is part of setScriptTaskHostChrome; kept for callers.
+    obj.setScriptTaskHeading = function(enabled) {
+        pluginHandler.scripttask.setScriptTaskHostChrome(enabled === true);
+    };
+
+    obj.fitScriptTaskFrame = function(enabled) {
+        var frame = document.getElementById('p43iframe');
+        if (!frame) return;
+        if (enabled) {
+            if (!frame.hasAttribute('data-scripttask-height')) frame.setAttribute('data-scripttask-height', frame.style.height || '');
+            if (!frame.hasAttribute('data-scripttask-max-height')) frame.setAttribute('data-scripttask-max-height', frame.style.maxHeight || '');
+            // Room for MeshCentral's footer, which some layouts keep at the bottom of the window.
+            var footer = document.getElementById('footer'), room = footer ? footer.getBoundingClientRect().height : 0;
+            var height = Math.max(240, Math.floor(window.innerHeight - room - Math.max(0, frame.getBoundingClientRect().top))) + 'px';
+            if (frame.style.height !== height) frame.style.height = height;
+            if (frame.style.maxHeight !== height) frame.style.maxHeight = height;
+            return;
+        }
+        if (frame.hasAttribute('data-scripttask-height')) {
+            frame.style.height = frame.getAttribute('data-scripttask-height');
+            frame.style.maxHeight = frame.getAttribute('data-scripttask-max-height');
+            frame.removeAttribute('data-scripttask-height');
+            frame.removeAttribute('data-scripttask-max-height');
+        }
+    };
+
+    obj.trackPluginFrame = function() {
+        var frame = document.getElementById('p43iframe');
+        if (!frame || frame.getAttribute('data-scripttask-watch') === '1') return;
+        frame.setAttribute('data-scripttask-watch', '1');
+        window.addEventListener('resize', function() {
+            var src = frame.getAttribute('src') || '';
+            if (src.indexOf('pin=scripttask') >= 0) pluginHandler.scripttask.fitScriptTaskFrame(true);
+        });
+        try {
+            new MutationObserver(function() {
+                var src = frame.getAttribute('src') || '';
+                if (src.indexOf('pin=scripttask') < 0) {
+                    pluginHandler.scripttask.setScriptTaskHostChrome(false);
+                    pluginHandler.scripttask.fitScriptTaskFrame(false);
+                    pluginHandler.scripttask.setScriptTaskUrlMarker(false);
+                    pluginHandler.scripttask.setScriptTaskHeading(false);
+                } else {
+                    window.setTimeout(function() { pluginHandler.scripttask.fitScriptTaskFrame(true); }, 0);
+                }
+            }).observe(frame, { attributes: true, attributeFilter: ['src', 'style'] });
+        } catch (e) { }
+    };
+
+    obj.openScriptTask = function() {
+        try { window.localStorage.setItem('meshcentral.page43plugin', 'scripttask'); } catch (error) { /* Storage can be disabled. */ }
+        pluginHandler.scripttask.setScriptTaskUrlMarker(true);
+        var frame = document.getElementById('p43iframe');
+        var src = frame ? (frame.getAttribute('src') || '') : '';
+        if (src.indexOf('pin=scripttask') >= 0) go(43);
+        else goPlugin('scripttask', 'ScriptTask');
+        pluginHandler.scripttask.setScriptTaskUrlMarker(true);
+        pluginHandler.scripttask.setScriptTaskHostChrome(true);
+        window.setTimeout(function() {
+            pluginHandler.scripttask.setScriptTaskHostChrome(true);
+            pluginHandler.scripttask.fitScriptTaskFrame(true);
+            pluginHandler.scripttask.setScriptTaskHeading(true);
+            pluginHandler.scripttask.setScriptTaskSelected(true);
+        }, 0);
+        // MeshCentral's styles can still be loading, so the page is measured again.
+        [600, 1200, 2500, 6000].forEach(function(delay) {
+            window.setTimeout(function() { if (document.body && document.body.classList.contains('scripttask-page')) pluginHandler.scripttask.fitScriptTaskFrame(true); }, delay);
+        });
+        return false;
+    };
+
+    obj.goPageStart = function(x) {
+        if (x == 43) return;
+        pluginHandler.scripttask.setScriptTaskHostChrome(false);
+        pluginHandler.scripttask.fitScriptTaskFrame(false);
+        pluginHandler.scripttask.setScriptTaskUrlMarker(false);
+        pluginHandler.scripttask.setScriptTaskHeading(false);
+        pluginHandler.scripttask.setScriptTaskSelected(false);
+    };
     
     obj.malix_triggerOption = function(selectElem) {
         selectElem.options.add(new Option("ScriptTask - Run Script", "scripttask_runscript"));
@@ -29,706 +259,218 @@ module.exports.scripttask = function (parent) {
     obj.malix_triggerFields_scripttask_runscript = function() {
         
     }
-    obj.resetQueueTimer = function() {
-        clearTimeout(obj.intervalTimer);
-        obj.intervalTimer = setInterval(obj.queueRun, 1 * 60 * 1000); // every minute
+    // The ScriptTask tab on a device's own page.
+    obj.onDeviceRefreshEnd = function(nodeid) {
+        pluginHandler.registerPluginTab({ tabId: 'pluginScriptTask', tabTitle: 'ScriptTask' });
+        var panel = document.getElementById('pluginScriptTask');
+        if (!panel) return;
+        var frame = panel.querySelector('iframe.scripttask-device-frame');
+        if (!frame) {
+            frame = document.createElement('iframe');
+            frame.className = 'scripttask-device-frame';
+            frame.setAttribute('frameborder', '0');
+            frame.style.cssText = 'width:100%;height:calc(100vh - 190px);min-height:560px';
+            panel.appendChild(frame);
+        }
+        if (frame.getAttribute('data-node') === nodeid) return;
+        frame.setAttribute('data-node', nodeid);
+        frame.src = '/pluginadmin.ashx?pin=scripttask&node=' + encodeURIComponent(nodeid);
     };
-    
+
+    // Hands a message from the server to every open ScriptTask page.
+    obj.pageData = function(message) {
+        [document.getElementById('p43iframe')].concat(Array.prototype.slice.call(document.querySelectorAll('iframe.scripttask-device-frame'))).forEach(function(frame) {
+            try { if (frame && frame.contentWindow && typeof frame.contentWindow.scriptTaskReceive === 'function') frame.contentWindow.scriptTaskReceive(message.event); } catch (e) { }
+        });
+    };
+    obj.refreshData = function(message) { pluginHandler.scripttask.pageData(message); };
+
+    // Can be called to resize the page.
+    obj.resizeContent = function() {
+        pluginHandler.scripttask.fitScriptTaskFrame(true);
+    };
+
+    // ---------- Server ----------
+    var runs = createRuns(obj, obj.meshServer), work = Promise.resolve(), lastClean = 0;
+    obj.runs = runs;
+
+    // Starting, repeating and closing jobs happens one after the other.
+    function inOrder(task) {
+        var operation = work.then(task);
+        work = operation.catch(function() {});
+        return operation;
+    }
+
     obj.server_startup = function() {
+        if (typeof parent.registerPermissions == 'function') {
+            parent.registerPermissions('scripttask', {
+                view: { title: 'View ScriptTask', desc: 'View scripts, results and schedules.', default: 'allowed' },
+                run: { title: 'Run scripts', desc: 'Run or schedule scripts on permitted devices.', default: 'allowed' },
+                edit: { title: 'Manage scripts', desc: 'Create, edit and delete scripts.', default: 'denied' },
+                variables: { title: 'Manage settings and variables', desc: 'Change ScriptTask settings, email and variables.', default: 'denied' }
+            });
+            if (typeof parent.loadPluginPermissions == 'function') parent.loadPluginPermissions('scripttask');
+        }
+        // After an upgrade without a restart, the timer of the previous version is still
+        // running. It gets no more work, so nothing is started twice.
+        var previous = obj.meshServer.pluginHandler.scripttask_db;
+        if (previous) ['getPendingJobs', 'getSchedulesDueForJob', 'getDueSchedules', 'getLateJobs'].forEach(function(name) { previous[name] = function() { return Promise.resolve([]); }; });
         obj.meshServer.pluginHandler.scripttask_db = require (__dirname + '/db.js').CreateDB(obj.meshServer);
         obj.db = obj.meshServer.pluginHandler.scripttask_db;
-        obj.resetQueueTimer();
-    };
-    
-    obj.onDeviceRefreshEnd = function() {
-        pluginHandler.registerPluginTab({
-            tabTitle: 'ScriptTask',
-            tabId: 'pluginScriptTask'
+        obj.started = obj.db.ready.then(function() { return migrate(obj.db, Math.floor(Date.now() / 1000)); }).then(function(moved) {
+            if (moved && moved.jobs + moved.schedules) console.log('PLUGIN: ScriptTask: Data updated for version 2: ' + moved.jobs + ' results in ' + moved.runs + ' runs, ' + moved.schedules + ' active schedules.');
+            obj.intervalTimer = setInterval(obj.queueRun, 60000); // every minute
         });
-        QA('pluginScriptTask', '<iframe id="pluginIframeScriptTask" style="width: 100%; height: 700px; overflow: auto" scrolling="yes" frameBorder=0 src="/pluginadmin.ashx?pin=scripttask&user=1" />');
+        obj.started.catch(function(e) { console.log('PLUGIN: ScriptTask: Could not update the data for version 2. No script is started until this is solved.', e); });
     };
-    // may not be needed, saving for later. Can be called to resize iFrame
-    obj.resizeContent = function() {
-        var iFrame = document.getElementById('pluginIframeScriptTask');
-        var newHeight = 700;
-        //var sHeight = iFrame.contentWindow.document.body.scrollHeight;
-        //if (sHeight > newHeight) newHeight = sHeight;
-        //if (newHeight > 1600) newHeight = 1600;
-        iFrame.style.height = newHeight + 'px';
-    };
-    
-    obj.queueRun = async function() {
-        var onlineAgents = Object.keys(obj.meshServer.webserver.wsagents);
-        //obj.debug('ScriptTask', 'Queue Running', Date().toLocaleString(), 'Online agents: ', onlineAgents);
 
-        obj.db.getPendingJobs(onlineAgents)
-        .then((jobs) => {
-            if (jobs.length == 0) return;
-            //@TODO check for a large number and use taskLimiter to queue the jobs
-            jobs.forEach(job => {
-                obj.db.get(job.scriptId)
-                .then(async (script) => {
-                    script = script[0];
-                    var foundVars = script.content.match(/#(.*?)#/g);
-                    var replaceVars = {};
-                    if (foundVars != null && foundVars.length > 0) {
-                        var foundVarNames = [];
-                        foundVars.forEach(fv => {
-                            foundVarNames.push(fv.replace(/^#+|#+$/g, ''));
-                        });
-                        
-                        var limiters = { 
-                            scriptId: job.scriptId,
-                            nodeId: job.node,
-                            meshId: obj.meshServer.webserver.wsagents[job.node]['dbMeshKey'],
-                            names: foundVarNames
-                        };
-                        var finvals = await obj.db.getVariables(limiters);
-                        var ordering = { 'global': 0, 'script': 1, 'mesh': 2, 'node': 3 }
-                        finvals.sort((a, b) => {
-                            return (ordering[a.scope] - ordering[b.scope])
-                              || a.name.localeCompare(b.name);
-                        });
-                        finvals.forEach(fv => {
-                            replaceVars[fv.name] = fv.value;
-                        });
-                        replaceVars['GBL:meshId'] = obj.meshServer.webserver.wsagents[job.node]['dbMeshKey'];
-                        replaceVars['GBL:nodeId'] = job.node;
-                        replaceVars['GBL:runBy'] = job.runBy || 'unknown';
-                        //console.log('FV IS', finvals);
-                        //console.log('RV IS', replaceVars);
-                    }
-                    var dispatchTime = Math.floor(new Date() / 1000);
-                    var jObj = { 
-                        action: 'plugin', 
-                        plugin: 'scripttask', 
-                        pluginaction: 'triggerJob',
-                        jobId: job._id,
-                        scriptId: job.scriptId,
-                        replaceVars: replaceVars,
-                        scriptHash: script.contentHash,
-                        dispatchTime: dispatchTime
-                    };
-                    //obj.debug('ScriptTask', 'Sending job to agent');
-                    try { 
-                        obj.meshServer.webserver.wsagents[job.node].send(JSON.stringify(jObj));
-                        obj.db.update(job._id, { dispatchTime: dispatchTime });
-                    } catch (e) { }
-                })
-                .catch(e => console.log('PLUGIN: ScriptTask: Could not dispatch job.', e));
-            });
-        })
-        .then(() => {
-            obj.makeJobsFromSchedules();
-            obj.cleanHistory();
-        })
-        .catch(e => { console.log('PLUGIN: ScriptTask: Queue Run Error: ', e); });
+    obj.queueRun = function() {
+        return inOrder(async function() {
+            await runs.tick();
+            await dispatchPendingJobs();
+            if (Date.now() - lastClean > 86400000) { lastClean = Date.now(); await runs.clean(); }
+        }).catch(function(e) { console.log('PLUGIN: ScriptTask: Queue Run Error: ', e); });
     };
-    
-    obj.cleanHistory = function() {
-        if (Math.round(Math.random() * 100) == 99) {
-            //obj.debug('Plugin', 'ScriptTask', 'Running history cleanup');
-            obj.db.deleteOldHistory();
-        }
+    obj.dispatchSoon = function() { inOrder(dispatchPendingJobs).then(obj.updateFrontEnd).catch(function(e) { console.log('PLUGIN: ScriptTask: Could not send jobs.', e); }); };
+
+    async function dispatchPendingJobs() {
+        var agents = obj.meshServer.webserver.wsagents, jobs = await obj.db.getPendingJobs(Object.keys(agents)), found = new Map();
+        function once(id) { id = String(id); if (!found.has(id)) found.set(id, obj.db.get(id).then(function(rows) { return rows[0] || null; })); return found.get(id); }
+        return Promise.all(jobs.map(async function(job) {
+            try {
+                var script = await once(job.scriptId), run = await once(job.runId), agent = agents[job.node];
+                if (!script || script.type != 'script' || !agent) return;
+                var replaceVars = {};
+                // Every text between two # characters is a candidate; only existing variables are filled in.
+                var used = (script.content.match(/#[^#\r\n]{1,160}(?=#)/g) || []).map(function(name) { return name.substring(1); });
+                if (used.length) {
+                    var order = { 'global': 0, 'script': 1, 'mesh': 2, 'node': 3 };
+                    (await obj.db.getVariables({ scriptId: job.scriptId, nodeId: job.node, meshId: agent.dbMeshKey, names: used }, job.domain))
+                        .sort(function(a, b) { return order[a.scope] - order[b.scope]; }).forEach(function(v) { replaceVars[v.name] = v.value; });
+                    Object.assign(replaceVars, run && run.vals, { 'GBL:meshId': agent.dbMeshKey, 'GBL:nodeId': job.node, 'GBL:runBy': job.runBy || 'unknown' });
+                }
+                var dispatchTime = Math.floor(Date.now() / 1000);
+                agent.send(JSON.stringify({ action: 'plugin', plugin: 'scripttask', pluginaction: 'triggerJob', jobId: job._id, scriptId: job.scriptId,
+                    replaceVars: replaceVars, scriptHash: script.contentHash, timeLimit: job.timeLimit || 86400, dispatchTime: dispatchTime }));
+                // A job is sent again until the device returns its result. The device starts it only once.
+                if (job.dispatchTime == null) await obj.db.update(job._id, { dispatchTime: dispatchTime });
+            } catch (e) { console.log('PLUGIN: ScriptTask: Could not send a job.', e); }
+        }));
+    }
+
+    obj.getDomainId = function(user) {
+        if (user == null) return '';
+        if (typeof user.domain == 'string') return user.domain;
+        if (typeof user._id == 'string') return user._id.split('/')[1] || '';
+        return '';
     };
-    
-    obj.downloadFile = function(req, res, user) {
-        var id = req.query.dl;
-        obj.db.get(id)
-        .then(found => {
-          if (found.length != 1) { res.sendStatus(401); return; }
-          var file = found[0];
-          res.setHeader('Content-disposition', 'attachment; filename=' + file.name);
-          res.setHeader('Content-type', 'text/plain');
-          //var fs = require('fs');
-          res.send(file.content);
-        });
+
+    obj.hasPermission = function(user, permission, context) {
+        if (user == null) return Promise.resolve(false);
+        if (typeof parent.getAccessPermissions != 'function') return Promise.resolve(true);
+        return parent.getAccessPermissions('scripttask', user, context || {}).then(function(check) { return check(permission); });
     };
-    
-    obj.updateFrontEnd = async function(ids){
-        if (ids.scriptId != null) {
-            var scriptHistory = null;
-            obj.db.getJobScriptHistory(ids.scriptId)
-            .then((sh) => {
-                scriptHistory = sh;
-                return obj.db.getJobSchedulesForScript(ids.scriptId);
-            })
-            .then((scriptSchedule) => {
-                var targets = ['*', 'server-users'];
-                obj.meshServer.DispatchEvent(targets, obj, { nolog: true, action: 'plugin', plugin: 'scripttask', pluginaction: 'historyData', scriptId: ids.scriptId, nodeId: null, scriptHistory: scriptHistory, nodeHistory: null, scriptSchedule: scriptSchedule });
-            });
-        }
-        if (ids.nodeId != null) {
-            var nodeHistory = null;
-            obj.db.getJobNodeHistory(ids.nodeId)
-            .then((nh) => {
-                nodeHistory = nh;
-                return obj.db.getJobSchedulesForNode(ids.nodeId);
-            })
-            .then((nodeSchedule) => {
-                var targets = ['*', 'server-users'];
-                obj.meshServer.DispatchEvent(targets, obj, { nolog: true, action: 'plugin', plugin: 'scripttask', pluginaction: 'historyData', scriptId: null, nodeId: ids.nodeId, scriptHistory: null, nodeHistory: nodeHistory, nodeSchedule: nodeSchedule });
-            });
-        }
-        if (ids.tree === true) {
-            obj.db.getScriptTree()
-            .then((tree) => {
-                var targets = ['*', 'server-users'];
-                obj.meshServer.DispatchEvent(targets, obj, { nolog: true, action: 'plugin', plugin: 'scripttask', pluginaction: 'newScriptTree', tree: tree });
-            });
-        }
-        if (ids.variables === true) {
-            obj.db.getVariables()
-            .then((vars) => {
-                var targets = ['*', 'server-users'];
-                obj.meshServer.DispatchEvent(targets, obj, { nolog: true, action: 'plugin', plugin: 'scripttask', pluginaction: 'variableData', vars: vars });
-            });
-        }
+
+    obj.updateFrontEnd = function() {
+        obj.meshServer.DispatchEvent(['server-allusers'], obj, { nolog: true, action: 'plugin', plugin: 'scripttask', pluginaction: 'refreshData', changed: true });
     };
-    
-    obj.handleAdminReq = function(req, res, user) {
-        if ((user.siteadmin & 0xFFFFFFFF) == 1 && req.query.admin == 1) 
-        {
-            // admin wants admin, grant
-            var vars = {};
-            res.render(obj.VIEWS + 'admin', vars);
-            return;
-        } else if (req.query.admin == 1 && (user.siteadmin & 0xFFFFFFFF) == 0) {
-            // regular user wants admin
-            res.sendStatus(401); 
-            return;
-        } else if (req.query.user == 1) { 
-            // regular user wants regular access, grant
-            if (req.query.dl != null) return obj.downloadFile(req, res, user);
-            var vars = {};
-            
-            if (req.query.edit == 1) { // edit script
-                if (req.query.id == null) return res.sendStatus(401); 
-                obj.db.get(req.query.id)
-                .then((scripts) => {
-                    if (scripts[0].filetype == 'proc') {
-                        vars.procData = JSON.stringify(scripts[0]);
-                        res.render(obj.VIEWS + 'procedit', vars);
-                    } else {
-                        vars.scriptData = JSON.stringify(scripts[0]);
-                        res.render(obj.VIEWS + 'scriptedit', vars);
-                    }
-                });
-                return;
-            } else if (req.query.schedule == 1) {
-                var vars = {};
-                res.render(obj.VIEWS + 'schedule', vars);
+
+    // Agents with an older module ignore these messages.
+    obj.tellAgent = function(agent, action, jobId) {
+        try { if (agent) agent.send(JSON.stringify({ action: 'plugin', plugin: 'scripttask', pluginaction: action, jobId: String(jobId) })); } catch (e) { }
+    };
+
+    obj.handleAdminReq = async function(req, res, user) {
+        try {
+            if (!await obj.hasPermission(user, 'view')) { res.sendStatus(403); return; }
+            var domain = obj.getDomainId(user);
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            if (req.query.dl != null) {
+                var script = await obj.db.one(req.query.dl, 'script', domain);
+                if (!script) { res.sendStatus(404); return; }
+                var name = String(script.name).replace(/[^\w .()-]/g, '_').replace(/\.(ps1|bat|sh|bash)$/i, '') + { ps1: '.ps1', bat: '.bat', bash: '.sh' }[script.filetype];
+                res.setHeader('Content-Disposition', 'attachment; filename="' + name + '"');
+                res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+                res.send(script.content);
                 return;
             }
-            // default user view (tree)
-            vars.scriptTree = 'null';
-            obj.db.getScriptTree()
-            .then(tree => {
-              vars.scriptTree = JSON.stringify(tree);
-              res.render(obj.VIEWS + 'user', vars);
-            });
-            return;
-        } else if (req.query.include == 1) {
-            switch (req.query.path.split('/').pop().split('.').pop()) {
-                case 'css':     res.contentType('text/css'); break;
-                case 'js':      res.contentType('text/javascript'); break;
+            if (req.query.report == 'csv') {
+                var csv = await runs.csv(user, domain, req.query.run);
+                res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+                res.setHeader('Content-Disposition', 'attachment; filename="scripttask-results.csv"');
+                res.send(csv);
+                return;
             }
-            res.sendFile(__dirname + '/includes/' + req.query.path); // don't freak out. Express covers any path issues.
-            return;
+            res.setHeader('Cache-Control', 'no-store');
+            res.render(obj.VIEWS + 'user', { layout: false });
+        } catch (e) {
+            if (!e.shown) console.log('PLUGIN: ScriptTask: Page request failed.', e);
+            res.sendStatus(e.shown ? 404 : 500);
         }
-        res.sendStatus(401); 
-        return;
-    };
-    
-    obj.historyData = function (message) {
-        if (typeof pluginHandler.scripttask.loadHistory == 'function') pluginHandler.scripttask.loadHistory(message);
-        if (typeof pluginHandler.scripttask.loadSchedule == 'function') pluginHandler.scripttask.loadSchedule(message);
-    };
-    
-    obj.variableData = function (message) {
-        if (typeof pluginHandler.scripttask.loadVariables == 'function') pluginHandler.scripttask.loadVariables(message);
-    };
-    
-    obj.determineNextJobTime = function(s) {
-        var nextTime = null;
-        var nowTime = Math.floor(new Date() / 1000);
-        
-        // special case: we've reached the end of our run
-        if (s.endAt !== null && s.endAt <= nowTime) {
-            return nextTime;
-        }
-
-        switch (s.recur) {
-            case 'once':
-                if (s.nextRun == null) nextTime = s.startAt;
-                else nextTime = null;
-            break;
-            case 'minutes':
-                /*var lRun = s.nextRun || nowTime;
-                if (lRun == null) lRun = nowTime;
-                nextTime = lRun + (s.interval * 60);
-                if (s.startAt > nextTime) nextTime = s.startAt;*/
-                if (s.nextRun == null) { // hasn't run yet, set to start time
-                    nextTime = s.startAt;
-                    break;
-                }
-                nextTime = s.nextRun + (s.interval * 60);
-                // this prevents "catch-up" tasks being scheduled if an endpoint is offline for a long period of time
-                // e.g. always make sure the next scheduled time is relevant to the scheduled interval, but in the future
-                if (nextTime < nowTime) {
-                    // initially I was worried about this causing event loop lockups
-                    // if there was a long enough time gap. Testing over 50 years of backlog for a 3 min interval
-                    // still ran under a fraction of a second. Safe to say this approach is safe! (~8.5 million times)
-                    while (nextTime < nowTime) {
-                        nextTime = nextTime + (s.interval * 60);
-                    }
-                }
-                if (s.startAt > nextTime) nextTime = s.startAt;
-            break;
-            case 'hourly':
-                if (s.nextRun == null) { // hasn't run yet, set to start time
-                    nextTime = s.startAt;
-                    break;
-                }
-                nextTime = s.nextRun + (s.interval * 60 * 60);
-                if (nextTime < nowTime) {
-                    while (nextTime < nowTime) {
-                        nextTime = nextTime + (s.interval * 60 * 60);
-                    }
-                }
-                if (s.startAt > nextTime) nextTime = s.startAt;
-            break;
-            case 'daily':
-                if (s.nextRun == null) { // hasn't run yet, set to start time
-                    nextTime = s.startAt;
-                    break;
-                }
-                nextTime = s.nextRun + (s.interval * 60 * 60 * 24);
-                if (nextTime < nowTime) {
-                    while (nextTime < nowTime) {
-                        nextTime = nextTime + (s.interval * 60 * 60 * 24);
-                    }
-                }
-                if (s.startAt > nextTime) nextTime = s.startAt;
-            break;
-            case 'weekly':
-                var tempDate = new Date();
-                var nowDate = new Date(tempDate.getFullYear(), tempDate.getMonth(), tempDate.getDate());
-                
-                if (s.daysOfWeek.length == 0) {
-                    nextTime = null;
-                    break;
-                }
-                s.daysOfWeek = s.daysOfWeek.map(el => Number(el));
-                var baseTime = s.startAt;
-                //console.log('dow is ', s.daysOfWeek);
-                var lastDayOfWeek = Math.max(...s.daysOfWeek);
-                var startX = 0;
-                //console.log('ldow is ', lastDayOfWeek);
-                if (s.nextRun != null) {
-                    baseTime = s.nextRun;
-                    //console.log('basetime 2: ', baseTime);
-                    if (nowDate.getDay() == lastDayOfWeek) {
-                        baseTime = baseTime + ( s.interval * 604800 ) - (lastDayOfWeek * 86400);
-                        //console.log('basetime 3: ', baseTime);
-                    }
-                    startX = 0;
-                } else if (s.startAt < nowTime) {
-                    baseTime = Math.floor(nowDate.getTime() / 1000);
-                    //console.log('basetime 4: ', baseTime);
-                }
-                //console.log('startX is: ', startX);
-                //var secondsFromMidnight = nowTimeDate.getSeconds() + (nowTimeDate.getMinutes() * 60) + (nowTimeDate.getHours() * 60 * 60);
-                //console.log('seconds from midnight: ', secondsFromMidnight);
-                //var dBaseTime = new Date(0); dBaseTime.setUTCSeconds(baseTime);
-                //var dMidnight = new Date(dBaseTime.getFullYear(), dBaseTime.getMonth(), dBaseTime.getDate());
-                //baseTime = Math.floor(dMidnight.getTime() / 1000);
-                for (var x = startX; x <= 7; x++){
-                    var checkDate = baseTime + (86400 * x);
-                    var d = new Date(0); d.setUTCSeconds(checkDate);
-                    var dm = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-                    
-                    console.log('testing date: ', dm.toLocaleString()); // dMidnight.toLocaleString());
-                    //console.log('if break check :', (s.daysOfWeek.indexOf(d.getDay()) !== -1 && checkDate >= nowTime));
-                    //console.log('checkDate vs nowTime: ', (checkDate - nowTime), ' if positive, nowTime is less than checkDate');
-                    if (s.nextRun == null && s.daysOfWeek.indexOf(dm.getDay()) !== -1 && dm.getTime() >= nowDate.getTime()) break;
-                    if (s.daysOfWeek.indexOf(dm.getDay()) !== -1 && dm.getTime() > nowDate.getTime()) break;
-                    //if (s.daysOfWeek.indexOf(d.getDay()) !== -1 && Math.floor(d.getTime() / 1000) >= nowTime) break;
-                }
-                var sa = new Date(0); sa.setUTCSeconds(s.startAt);
-                var sad = new Date(sa.getFullYear(), sa.getMonth(), sa.getDate());
-                var diff = (sa.getTime() - sad.getTime()) / 1000;
-                nextTime = Math.floor(dm.getTime() / 1000) + diff;
-                //console.log('next schedule is ' + d.toLocaleString());
-            break;
-            default:
-                nextTime = null;
-            break;
-        }
-        
-        if (s.endAt != null && nextTime > s.endAt) nextTime = null; // if the next time reaches the bound of the endAt time, nullify
-        
-        return nextTime;
     };
 
-    obj.makeJobsFromSchedules = function(scheduleId) {
-        //obj.debug('ScriptTask', 'makeJobsFromSchedules starting');
-        return obj.db.getSchedulesDueForJob(scheduleId)
-        .then(schedules => {
-            //obj.debug('ScriptTask', 'Found ' + schedules.length + ' schedules to process. Current time is: ' + Math.floor(new Date() / 1000));
-            if (schedules.length) {
-                schedules.forEach(s => {
-                    var nextJobTime = obj.determineNextJobTime(s);
-                    var nextJobScheduled = false;
-                    if (nextJobTime === null) {
-                        //obj.debug('ScriptTask', 'Removing Job Schedule for', JSON.stringify(s));
-                        obj.db.removeJobSchedule(s._id);
-                    } else {
-                        //obj.debug('ScriptTask', 'Scheduling Job for', JSON.stringify(s));
-                        obj.db.get(s.scriptId)
-                        .then(scripts => {
-                            // if a script is scheduled to run, but a previous run hasn't completed, 
-                            // don't schedule another job for the same (device probably offline).
-                            // results in the minimum jobs running once an agent comes back online.
-                            return obj.db.getIncompleteJobsForSchedule(s._id)
-                            .then((jobs) => {
-                                if (jobs.length > 0) { /* obj.debug('Plugin', 'ScriptTask', 'Skipping job creation'); */ return Promise.resolve(); }
-                                else { /* obj.debug('Plugin', 'ScriptTask', 'Creating new job'); */ nextJobScheduled = true; return obj.db.addJob( { scriptId: s.scriptId, scriptName: scripts[0].name, node: s.node, runBy: s.scheduledBy, dontQueueUntil: nextJobTime, jobSchedule: s._id } ); }
-                            });
-                        })
-                        .then(() => {
-                            
-                            if (nextJobScheduled) { /* obj.debug('Plugin', 'ScriptTask', 'Updating nextRun time'); */ return obj.db.update(s._id, { nextRun: nextJobTime }); }
-                            else { /* obj.debug('Plugin', 'ScriptTask', 'NOT updating nextRun time'); */ return Promise.resolve(); }
-                        })
-                        .then(() => {
-                            obj.updateFrontEnd( { scriptId: s.scriptId, nodeId: s.node } );
-                        })
-                        .catch((e) => { console.log('PLUGIN: ScriptTask: Error managing job schedules: ', e); });
-                    }
-                });
-            }
-        });
-    };
-    
-    obj.deleteElement = function (command) {
-        var delObj = null;
-        obj.db.get(command.id)
-        .then((found) => {
-          var file = found[0];
-          delObj = {...{}, ...found[0]};
-          return file;
-        })
-        .then((file) => {
-          if (file.type == 'folder') return obj.db.deleteByPath(file.path); //@TODO delete schedules for scripts within folders
-          if (file.type == 'script') return obj.db.deleteSchedulesForScript(file._id);
-          if (file.type == 'jobSchedule') return obj.db.deletePendingJobsForSchedule(file._id);
-        })
-        .then(() => {
-          return obj.db.delete(command.id)
-        })
-        .then(() => {
-          var updateObj = { tree: true };
-          if (delObj.type == 'jobSchedule') {
-              updateObj.scriptId = delObj.scriptId;
-              updateObj.nodeId = delObj.node;
-          }
-          return obj.updateFrontEnd( updateObj );
-        })
-        .catch(e => { console.log('PLUGIN: ScriptTask: Error deleting ', e.stack); });
-    };
-    
-    obj.serveraction = function(command, myparent, grandparent) {
-        switch (command.pluginaction) {
-            case 'addScript':
-                obj.db.addScript(command.name, command.content, command.path, command.filetype)
-                .then(() => {
-                    obj.updateFrontEnd( { tree: true } );
-                });            
-            break;
-            case 'new':
-                var parent_path = '';
-                var new_path = '';
-                obj.db.get(command.parent_id)
-                .then(found => {
-                  if (found.length > 0) {
-                      var file = found[0];
-                      parent_path = file.path;
-                  } else {
-                      parent_path = 'Shared';
-                  }
-                })
-                .then(() => {
-                    obj.db.addScript(command.name, '', parent_path, command.filetype)
-                })
-                .then(() => {
-                    obj.updateFrontEnd( { tree: true } );
-                });
-            break;
-            case 'rename':
-              obj.db.get(command.id)
-              .then((docs) => {
-                  var doc = docs[0];
-                  if (doc.type == 'folder') {
-                      console.log('old', doc.path, 'new', doc.path.replace(doc.path, command.name));
-                      return obj.db.update(command.id, { path: doc.path.replace(doc.name, command.name) })
-                      .then(() => { // update sub-items
-                          return obj.db.getByPath(doc.path)
-                      })
-                      .then((found) => {
-                          if (found.length > 0) {
-                            var proms = [];
-                            found.forEach(f => {
-                              proms.push(obj.db.update(f._id, { path: doc.path.replace(doc.name, command.name) } ));
-                            })
-                            return Promise.all(proms);
-                          }
-                      })
-                  } else {
-                      return Promise.resolve();
-                  }
-              })
-              .then(() => {
-                  obj.db.update(command.id, { name: command.name })
-              })
-              .then(() => {
-                  return obj.db.updateScriptJobName(command.id, command.name);
-              })
-              .then(() => {
-                  obj.updateFrontEnd( { scriptId: command.id, nodeId: command.currentNodeId, tree: true } );
-              });
-            break;
-            case 'move':
-              var toPath = null, fromPath = null, parentType = null;
-              obj.db.get(command.to)
-              .then(found => { // get target data
-                  if (found.length > 0) {
-                    var file = found[0];
-                    toPath = file.path;
-                  } else throw Error('Target destination not found');
-              })
-              .then(() => { // get item to be moved
-                return obj.db.get(command.id);
-              })
-              .then((found) => { // set item to new location
-                  var file = found[0];
-                  if (file.type == 'folder') {
-                    fromPath = file.path;
-                    toPath += '/' + file.name;
-                    parentType = 'folder';
-                    if (file.name == 'Shared' && file.path == 'Shared') throw Error('Cannot move top level directory: Shared');
-                  }
-                  return obj.db.update(command.id, { path: toPath } );
-              })
-              .then(() => { // update sub-items
-                  return obj.db.getByPath(fromPath)
-              })
-              .then((found) => {
-                  if (found.length > 0) {
-                    var proms = [];
-                    found.forEach(f => {
-                      proms.push(obj.db.update(f._id, { path: toPath } ));
-                    })
-                    return Promise.all(proms);
-                  }
-              })
-              .then(() => {
-                return obj.updateFrontEnd( { tree: true } );
-              })
-              .catch(e => { console.log('PLUGIN: ScriptTask: Error moving ', e.stack); });
-            break;
-            case 'newFolder':
-              var parent_path = '';
-              var new_path = '';
-              
-              obj.db.get(command.parent_id)
-              .then(found => {
-                if (found.length > 0) {
-                    var file = found[0];
-                    parent_path = file.path;
-                } else {
-                    parent_path = 'Shared';
-                }
-              })
-              .then(() => {
-                new_path = parent_path + '/' + command.name;
-              })
-              .then(() => {
-                  return obj.db.addFolder(command.name, new_path);
-              })
-              .then(() => {
-                return obj.updateFrontEnd( { tree: true } );
-              })
-              .catch(e => { console.log('PLUGIN: ScriptTask: Error creating new folder ', e.stack); });
-            break;
-            case 'delete':
-              obj.deleteElement(command);
-            break;
-            case 'addScheduledJob':
-                /* { 
-                    scriptId: scriptId, 
-                    node: s, 
-                    scheduledBy: myparent.user.name,
-                    recur: command.recur, // [once, minutes, hourly, daily, weekly, monthly]
-                    interval: x,
-                    daysOfWeek: x, // only used for weekly recur val
-                    // onTheXDay: x, // only used for monthly
-                    startAt: x,
-                    endAt: x,
-                    runCountLimit: x,
-                    lastRun: x,
-                    nextRun: x,
-                    type: "scheduledJob"
-                } */
-                var sj = command.schedule;
-                
-                var sched = {
-                    scriptId: command.scriptId, 
-                    node: null, 
-                    scheduledBy: myparent.user.name,
-                    recur: sj.recur,
-                    interval: sj.interval,
-                    daysOfWeek: sj.dayVals,
-                    startAt: sj.startAt,
-                    endAt: sj.endAt,
-                    lastRun: null,
-                    nextRun: null,
-                    type: "jobSchedule"
-                };
-                var sel = command.nodes;
-                var proms = [];
-                if (Array.isArray(sel)) {
-                  sel.forEach((s) => {
-                    var sObj = {...sched, ...{
-                        node: s
-                    }};
-                    proms.push(obj.db.addJobSchedule( sObj ));
-                  });
-              } else { test.push(sObj);
-                  proms.push(obj.db.addJobSchedule( sObj ));
-                }
-                Promise.all(proms)
-                .then(() => {
-                    obj.makeJobsFromSchedules();
-                    return Promise.resolve();
-                })
-                .catch(e => { console.log('PLUGIN: ScriptTask: Error adding schedules. The error was: ', e); });
-            break;
-            case 'runScript':
-              var scriptId = command.scriptId;
-              var sel = command.nodes;
-              var proms = [];
-              if (Array.isArray(sel)) {
-                sel.forEach((s) => {
-                  proms.push(obj.db.addJob( { scriptId: scriptId, node: s, runBy: myparent.user.name } ));
-                });
-              } else {
-                proms.push(obj.db.addJob( { scriptId: scriptId, node: sel, runBy: myparent.user.name } ));
-              }
-              Promise.all(proms)
-              .then(() => {
-                  return obj.db.get(scriptId);
-              })
-              .then(scripts => {
-                  return obj.db.updateScriptJobName(scriptId, scripts[0].name);
-              })
-              .then(() => {
-                  obj.resetQueueTimer();
-                  obj.queueRun();
-                  obj.updateFrontEnd( { scriptId: scriptId, nodeId: command.currentNodeId } );
-              });
-            break;
-            case 'getScript':
-                //obj.debug('ScriptTask', 'getScript Triggered', JSON.stringify(command));
-                obj.db.get(command.scriptId)
-                .then(script => {
-                    myparent.send(JSON.stringify({ 
-                        action: 'plugin',
-                        plugin: 'scripttask',
-                        pluginaction: 'cacheScript',
-                        nodeid: myparent.dbNodeKey,
-                        rights: true,
-                        sessionid: true,
-                        script: script[0]
-                    }));
-                });
-            break;
-            case 'jobComplete':
-                //obj.debug('ScriptTask', 'jobComplete Triggered', JSON.stringify(command));
-                var jobNodeHistory = null, scriptHistory = null;
-                var jobId = command.jobId, retVal = command.retVal, errVal = command.errVal, dispatchTime = command.dispatchTime;
-                var completeTime = Math.floor(new Date() / 1000);
-                obj.db.update(jobId, {
-                    completeTime: completeTime,
-                    returnVal: retVal,
-                    errorVal: errVal,
-                    dispatchTime: dispatchTime
-                })
-                .then(() => {
-                    return obj.db.get(jobId)
-                    .then(jobs => {
-                        return Promise.resolve(jobs[0].jobSchedule);
-                    })
-                    .then(sId => {
-                        if (sId == null) return Promise.resolve();
-                        return obj.db.update(sId, { lastRun: completeTime } )
-                        .then(() => {
-                            obj.makeJobsFromSchedules(sId);
-                        });
-                    });
-                })
-                .then(() => {
-                    obj.updateFrontEnd( { scriptId: command.scriptId, nodeId: myparent.dbNodeKey } );
-                })
-                .catch(e => { console.log('PLUGIN: ScriptTask: Failed to complete job. ', e); });
-                // update front end by eventing
-            break;
-            case 'loadNodeHistory':
-                obj.updateFrontEnd( { nodeId: command.nodeId } );
-            break;
-            case 'loadScriptHistory':
-                obj.updateFrontEnd( { scriptId: command.scriptId } );
-            break;
-            case 'editScript':
-                obj.db.update(command.scriptId, { type: command.scriptType, name: command.scriptName, content: command.scriptContent })
-                .then(() => {
-                    obj.updateFrontEnd( { scriptId: command.scriptId, tree: true } );
-                });
-            break;
-            case 'clearAllPendingJobs':
-                obj.db.deletePendingJobsForNode(myparent.dbNodeKey);
-            break;
-            case 'loadVariables':
-                obj.updateFrontEnd( { variables: true } );
-            break;
-            case 'newVar':
-                obj.db.addVariable(command.name, command.scope, command.scopeTarget, command.value)
-                .then(() => {
-                    obj.updateFrontEnd( { variables: true } );
-                })
-            break;
-            case 'editVar':
-                obj.db.update(command.id, { 
-                    name: command.name, 
-                    scope: command.scope, 
-                    scopeTarget: command.scopeTarget,
-                    value: command.value
-                })
-                .then(() => {
-                    obj.updateFrontEnd( { variables: true } );
-                })
-            break;
-            case 'deleteVar':
-                obj.db.delete(command.id)
-                .then(() => {
-                    obj.updateFrontEnd( { variables: true } );
-                })
-            break;
-            default:
-                console.log('PLUGIN: ScriptTask: unknown action');
-            break;
+    obj.serveraction = function(command, myparent) {
+        if (myparent.user == null) { agentMessage(command, myparent).catch(function(e) { console.log('PLUGIN: ScriptTask: Agent message failed.', e); }); return; }
+        var user = myparent.user, request = Object.prototype.hasOwnProperty.call(runs.requests, command.pluginaction) ? runs.requests[command.pluginaction] : null;
+        function reply(ok, data) {
+            obj.meshServer.DispatchEvent([user._id], obj, { nolog: true, action: 'plugin', plugin: 'scripttask', pluginaction: 'pageData', req: String(command.req || ''), ok: ok, data: data });
         }
+        if (!request) { reply(false, 'Unknown ScriptTask action.'); return; }
+        return (async function() {
+            try {
+                await obj.started;
+                if (!await obj.hasPermission(user, 'view') || !await obj.hasPermission(user, request[0])) { reply(false, 'You do not have permission for this.'); return; }
+                var changes = !['load', 'run', 'output', 'device', 'script', 'version'].includes(command.pluginaction);
+                var task = function() { return request[1](command, user, obj.getDomainId(user)); };
+                reply(true, await (changes ? inOrder(task) : task()));
+                if (changes) obj.updateFrontEnd();
+            } catch (e) {
+                if (!e.shown) console.log('PLUGIN: ScriptTask: ' + command.pluginaction + ' failed.', e);
+                reply(false, e.shown ? e.message : 'The action failed. See the MeshCentral server log.');
+            }
+        })();
     };
-    
+
+    // Messages from devices. A device can only change its own jobs.
+    async function agentMessage(command, agent) {
+        await obj.started;
+        var node = agent.dbNodeKey, now = Math.floor(Date.now() / 1000);
+        if (command.pluginaction == 'getScript') {
+            if (!(await obj.db.getPendingJobForNodeScript(node, command.scriptId)).length) return;
+            var script = (await obj.db.get(command.scriptId))[0];
+            if (script) agent.send(JSON.stringify({ action: 'plugin', plugin: 'scripttask', pluginaction: 'cacheScript', nodeid: node,
+                script: { _id: script._id, name: script.name, filetype: script.filetype, content: script.content, contentHash: script.contentHash } }));
+            return;
+        }
+        if (command.pluginaction == 'clearAllPendingJobs') {
+            for (const open of await obj.db.getOpenJobs({ node: node })) {
+                await obj.db.closeJob(open._id, { completeTime: now, jobState: 'canceled', status: 'canceled', cancelReason: 'Cleared', canceledBy: 'the device console' });
+                await runs.settle(open.runId);
+            }
+            obj.updateFrontEnd();
+            return;
+        }
+        if (command.pluginaction != 'jobStarted' && command.pluginaction != 'jobComplete') return;
+        var job = (await obj.db.get(command.jobId))[0], mine = job && job.type == 'job' && job.node == node;
+        if (command.pluginaction == 'jobStarted') {
+            if (!mine) return;
+            // Canceled or deleted while the message was on its way.
+            if (job.completeTime != null) { obj.tellAgent(agent, 'stopJob', command.jobId); return; }
+            if (job.startTime == null) await obj.db.update(job._id, { startTime: now });
+            return;
+        }
+        if (!mine || String(job.scriptId) != String(command.scriptId) || job.completeTime != null) { obj.tellAgent(agent, 'jobStored', command.jobId); return; }
+        var state = ['timeout', 'interrupted', 'stopped'].includes(command.jobState) ? command.jobState : null, ended = now;
+        // A result that waited for a connection keeps the time the script ended.
+        if (Number.isInteger(command.endTime) && command.endTime < now && command.endTime >= (job.startTime || job.dispatchTime || now)) ended = command.endTime;
+        var changes = { completeTime: ended, returnVal: command.retVal == null ? null : String(command.retVal), errorVal: command.errVal == null ? null : String(command.errVal), exitCode: Number.isInteger(command.exitCode) ? command.exitCode : null,
+            status: state == 'stopped' ? 'canceled' : state || (command.errVal != null ? 'failed' : 'ok') };
+        if (state) changes.jobState = state;
+        await obj.db.closeJob(job._id, changes);
+        obj.tellAgent(agent, 'jobStored', command.jobId);
+        await runs.settle(job.runId);
+        obj.updateFrontEnd();
+    }
+
     return obj;
 }

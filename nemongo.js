@@ -22,6 +22,8 @@ class NEMongo {
     find(args, proj) {
         this._find = args;
         this._proj = proj;
+        this._limit = null;
+        this._sort = null;
         return this;
     }
     
@@ -45,7 +47,6 @@ class NEMongo {
         var self = this; 
         return new Promise(function(resolve, reject) {
             self.nedb.find( self._find, self._proj ).sort(self._sort).limit(self._limit).exec((err, docs) => {
-              if (callback != null && typeof callback == 'function') callback(err, docs);
               if (err != null) reject(err);
               if (callback != null && typeof callback == 'function') callback(err, docs);
               else resolve(docs);
@@ -61,6 +62,12 @@ class NEMongo {
                 newDoc.insertedId = newDoc._id;
                 resolve({ insertedId: newDoc._id });
             });
+        });
+    }
+    
+    insertMany(list) {
+        return new Promise((resolve, reject) => {
+            this.nedb.insert(list, function(err, docs) { if (err) return reject(err); docs.forEach(function(doc, i) { list[i]._id = doc._id; }); resolve({ insertedCount: docs.length }); });
         });
     }
     

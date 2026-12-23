@@ -1,10 +1,10 @@
 {
   "name": "ScriptTask",
   "shortName": "scripttask",
-  "version": "0.0.20",
+  "version": "2.2.1",
   "author": "Ryan Blenis",
-  "description": "Script (PowerShell, BAT, Bash) runner for endpoints",
-  "hasAdminPanel": false,
+  "description": "Run and schedule PowerShell, Batch and Bash scripts on many devices, with full results for each one",
+  "hasAdminPanel": true,
   "homepage": "https://github.com/ryanblenis/MeshCentral-ScriptTask",
   "changelogUrl": "https://raw.githubusercontent.com/ryanblenis/MeshCentral-ScriptTask/master/changelog.md",
   "configUrl": "https://raw.githubusercontent.com/ryanblenis/MeshCentral-ScriptTask/master/config.json",
@@ -14,5 +14,5 @@
     "url": "https://github.com/ryanblenis/MeshCentral-ScriptTask.git"
   },
   "versionHistoryUrl": "https://api.github.com/repos/ryanblenis/MeshCentral-ScriptTask/tags",
-  "meshCentralCompat": ">=1.1.35"
+  "meshCentralCompat": ">=1.2.5"
 }

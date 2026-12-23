@@ -1,1022 +1,282 @@
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-    <script type="text/javascript" src="scripts/common-0.0.1.js"></script>
-</head>
-<style>
-    body {
-      font-family: "Trebuchet MS", Arial, Helvetica, sans-serif;
+<script>
+/* MeshCentral's styles, copied into this page. The page stays hidden until they
+   are in place, so it appears once and in the right colors. The main page keeps
+   the files in memory, so opening the next plugin does not download them again. */
+window.hostPage = (function () {
+    var root = document.documentElement, waiting = 0, copied = false, data = false, shown = false, styled = [], kept = {};
+    try { kept = window.parent.hostPageStyles = window.parent.hostPageStyles || {}; } catch (error) { /* Not inside MeshCentral. */ }
+    try { root.style.colorScheme = window.parent.getComputedStyle(window.frameElement).colorScheme; } catch (error) { /* Not inside MeshCentral. */ }
+    root.style.visibility = 'hidden';
+    function show() { if (shown) return; shown = true; root.style.visibility = ''; root.style.colorScheme = ''; }
+    function check() {
+        if (!copied || waiting > 0) return;
+        styled.splice(0).forEach(function (work) { work(); });
+        if (data) show(); else setTimeout(show, 500);
     }
-    #dropBlock {
-      /*background-color: gray;
-      text-align: center;
-      height: 100%;
-      width: 100%;
-      position: absolute;
-      float:left;*/
-      
-      width: 100%;
-      overflow: hidden;
-      position: absolute;
-      right: 437px;
-      padding-top: 100px;
-      text-align: center;
-      font-size: 1600%;
-      color: #AAA;
-    }
-    #scripts_endpoints {
-      width: 100%;
-      height: 100%;
-    }
-    #scriptContainer {
-      width: 35%;
-      height: 100%;
-      float: left;
-    }
-    #infoContainer {
-      width: 65%;
-      height: 100%;
-      float: right;
-      border-left: 1px;
-    }
-    .lifolder {
-      background: url(data:image/gif;base64,R0lGODlhEAAQAJEDAM2xV/Xur+XPgP///yH5BAEAAAMALAAAAAAQABAAAAJD3ISZIGHWUGihznesYDYATFVM+D2hJ4lgN1olxALAtAlmPCJvuMmJd6PJckDYwicrHhTD5o7plJmg0Uc0asNMkphHAQA7) no-repeat 16px;
-      padding-left: 35px;
-      cursor: pointer;
-      border: none;
-      margin-top: 1px;
-    }
-    .liscript {
-      background: url(data:image/gif;base64,R0lGODlhEAAQAJEDAPb19IGBgbq6uv///yH5BAEAAAMALAAAAAAQABAAAAIy3ISpxgcPH2ouQgFEw1YmxnUXKEaaEZZnVWZk66JwzKpvuwZzwOgwb/C1gIOA8Yg8DgoAOw==) no-repeat 16px;
-      padding-left: 35px;
-      cursor: pointer;
-      border: none;
-      margin-top: 1px;
-    }
-    .liselected {
-      background-color: lightgray;
-    }
-    #controlBar {
-      width: 100%;
-      height: 20px;
-      border-bottom: 1px solid black;
-      font-size: smaller;
-      margin-bottom: 7px;
-    }
-    #controlBar span {
-      cursor: pointer;
-      padding-left: 4px;
-      padding-right: 4px;
-    }
-    #controlBar > span:nth-child(n+2) {
-      border-left: 1px solid black;
-    }
-    .infoBar {
-      background-color: #777;
-      color: white;
-      cursor: pointer;
-      padding: 10px;
-      width: 100%;
-      border: none;
-      text-align: left;
-      outline: none;
-      font-size: 15px;
-    }
-    .infoBar.active, .infoBar:hover {
-      background-color: #555;
-    }
-    .infoContent {
-      display: none;
-    }
-    #nHistTbl, #sHistTbl, #nSchTbl, #sSchTbl, #varTbl {
-        font-size: smaller;
-        width: 100%;
-    }
-    #nHistTbl td, #sHistTbl td, #nSchTbl td, #sSchTbl td, #varTbl td {
-        padding-left: 5px;
-        padding-right: 5px;
-    }
-    .stNHRow, .stSHRow, .stNSRow, .stSSRow {
-        height: 36px;
-        max-height: 40px;
-        width: 100%;
-    }
-    .stNHRow:nth-child(odd) {
-          background-color: #CCC;
-    }
-    .stSHRow:nth-child(odd) {
-          background-color: #CCC;
-    }
-    .stNSRow:nth-child(odd) {
-          background-color: #CCC;
-    }
-    .stSSRow:nth-child(odd) {
-          background-color: #CCC;
-    }
-    .stVRow:nth-child(odd) {
-          background-color: #CCC;
-    }
-    .delSched {
-        cursor: pointer;
-    }
-    .nIcon {
-      width:16px;
-      margin-top:1px;
-      margin-left:2px;
-      height:16px;
-      display: inline-block;
-      margin-right: 10px;
-    }
-    .j1 {
-        background: url(../images/icons16.png) 0px 0px;
-        height: 16px;
-        width: 16px;
-        border: none;
-    }
-    .j2 {
-        background: url(../images/icons16.png) -16px 0px;
-        height: 16px;
-        width: 16px;
-        border: none;
-    }
-    .j3 {
-        background: url(../images/icons16.png) -32px 0px;
-        height: 16px;
-        width: 16px;
-        border: none;
-    }
-    .j4 {
-        background: url(../images/icons16.png) -48px 0px;
-        height: 16px;
-        width: 16px;
-        border: none;
-    }
-    .j5 {
-        background: url(../images/icons16.png) -64px 0px;
-        height: 16px;
-        width: 16px;
-        border: none;
-    }
-    .j6 {
-        background: url(../images/icons16.png) -80px 0px;
-        height: 16px;
-        width: 16px;
-        border: none;
-    }
-    .ftype {
-        font-size: small;
-    }
-    .tblFloat {
-        float: left;
-        width: 33%;
-    }
-    .flink {
-        cursor: pointer;
-    }
-</style>
-<body onload="doOnLoad();">
-<div id="scriptTaskUser">
-  <div id="dropBlock" style="display:none;"><b>&checkmark;</b></div>
-  Upload: <input type="file" id="files" name="files[]" multiple onchange="fileUpload();"/>
-  <hr />
-  <div id="controlBar">
-    <span onclick="goNew();">New</span>
-    <span onclick="goRename();">Rename</span>
-    <span onclick="goEdit();">Edit</span>
-    <span onclick="goDelete();">Delete</span>
-    <span onclick="goNewFolder();">New Folder</span>
-    <span onclick="goDownload();">Download</span>
-    <span onclick="goRun();">Run</span>
-  </div>
-  <div id="scripts_endpoints">
-    <div id="scriptContainer">
-    </div>
-    <div id="infoContainer">
-      <div id="history">
-          <div class="infoBar">Advanced Run</div>
-          <div id="multiRun" class="infoContent">
-              <div style="padding-top: 15px;"><button onclick="goAdvancedRun();">Schedule on Selected</button></div>
-              <div class="tblFloat">
-                  <table id="mRunTbl" cellspacing="0" cellpadding="0">
-                      <tr><td><label><input type="checkbox" onclick="selAllNodes(this);"> Select All</label></td></tr>
-                  </table>
-              </div>
-              <div class="tblFloat">
-                  <table id="mRunTblMesh" cellspacing="0" cellpadding="0">
-                      <tr><td>Meshes</td></tr>
-                  </table>
-              </div>
-              <div class="tblFloat">
-                  <table id="mRunTblTag" cellspacing="0" cellpadding="0">
-                      <tr><td>Tags</td></tr>
-                  </table>
-              </div>
-          </div>
-          <div class="infoBar">Node Schedules</div>
-          <div id="nSch" class="infoContent">
-              <table id="nSchTbl" cellspacing="0" cellpadding="0">
-                  <th>Script</th><th>Author</th><th>Every</th><th>Starting</th><th>Ending</th><th>Last Run</th><th>Next Run</th><th>Action</th>
-              </table>
-          </div>
-          <div class="infoBar">Script Schedules</div>
-          <div id="sSch" class="infoContent">
-              <table id="sSchTbl" cellspacing="0" cellpadding="0">
-                  <th>Node</th><th>Author</th><th>Every</th><th>Starting</th><th>Ending</th><th>Last Run</th><th>Next Run</th><th>Action</th>
-              </table>
-          </div>
-        <div class="infoBar">Node History</div>
-        <div id="nodeHistory" class="infoContent">
-            <table id="nHistTbl" cellspacing="0" cellpadding="0">
-                <th>Time</th><th>Run By</th><th>Script</th><th>Status</th><th>Return Value</th>
-            </table>
-        </div>
-        <div class="infoBar">Script History</div>
-        <div id="scriptHistory" class="infoContent">
-            <table id="sHistTbl" cellspacing="0" cellpadding="0">
-                <th>Time</th><th>Run By</th><th>Node</th><th>Status</th><th>Return Value</th>
-            </table>
-        </div>
-        <div class="infoBar">Variables</div>
-        <div id="variables" class="infoContent">
-            <table id="varTbl" cellspacing="0" cellpadding="0">
-                <th>Variable Name</th><th>Value</th><th>Scope</th><th>Scope Target</th><th>Action</th>
-            </table>
-            <br />
-            <span class="flink" onclick="newVar();return false;">[+]</span>
-        </div>
-      </div>
-      
-    </div>
-  </div>
-</div>
-</body>
-<script type="text/javascript">
-var scriptTree = {{{scriptTree}}};
-var elementDragged = false;
-var dragCounter = 0;
-var draggedId = null;
-var nodesObj = {};
-var variables = [];
-var varScopes = { global: 'Global', script: 'Script', mesh: 'Mesh', node: 'Node' };
-
-function onlyUnique(value, index, self) { 
-    return self.indexOf(value) === index;
-}
-function resizeIframe() {
-    document.body.style.height = 0;
-    parent.pluginHandler.scripttask.resizeContent();
-}
-function updateNodesTable() {
-  let dRows = document.querySelectorAll('.stNodeRow');
-  dRows.forEach((r) => {
-      r.parentNode.removeChild(r);
-  });
-  var tagList = [];
-  var nodeRowIns = document.querySelector('#mRunTbl');
-  parent.nodes.forEach(function(i) {
-      var item = {...i, ...{}};
-      if (item.mtype == 2) {
-          item.meshName = parent.meshes[item['meshid']].name;
-          if (item._id == parent.currentNode._id) item.checked = 'checked '; else item.checked = '';
-          let tpl = `<tr class="stNodeRow">
-            <td><label><input type="checkbox" ${item.checked} name="runOn[]" value="${item._id}"> <div class="nIcon j${item.icon}"></div>${item.name}</label></td>
-          </tr>`;
-          nodeRowIns.insertAdjacentHTML('beforeend', tpl);
-          if (i.tags && i.tags.length) item.tags.forEach(function(t) { tagList.push(t) });
-          nodesObj[i._id] = i;
-      }
-  });
-  tagList = tagList.filter(onlyUnique); tagList = tagList.sort();
-  var nodeRowIns = document.querySelector('#mRunTblMesh');
-  for (const i in parent.meshes) { // parent.meshes.forEach(function(i) {
-      var item = {...parent.meshes[i], ...{}};
-      if (item.mtype == 2) {
-          let tpl = `<tr class="stNodeRow">
-            <td><label><input type="checkbox" onclick="selNodesByMesh(this);" value="${item._id}"> ${item.name}</label></td>
-          </tr>`;
-          nodeRowIns.insertAdjacentHTML('beforeend', tpl);
-      }
-  }
-  var nodeRowIns = document.querySelector('#mRunTblTag');
-  tagList.forEach(function(i) {
-      let tpl = `<tr class="stNodeRow">
-        <td><label><input type="checkbox" onclick="selNodesByTag(this)" value="${i}"> ${i}</label></td>
-      </tr>`;
-      nodeRowIns.insertAdjacentHTML('beforeend', tpl);
-  });
-}
-
-function selNodesByTag(el) {
-    var t = el.value;
-    var allNodes = Q('mRunTbl').querySelectorAll('input[type="checkbox"][name="runOn[]"]');
-    var checked = false;
-    if (el.checked) checked = true;
-    allNodes.forEach(function(n) {
-        if (nodesObj[n.value].tags && nodesObj[n.value].tags.indexOf(t) > -1) n.checked = checked;      
-    });
-    return true;
-}
-function selNodesByMesh(el) {
-    var mid = el.value;
-    var allNodes = Q('mRunTbl').querySelectorAll('input[type="checkbox"][name="runOn[]"]');
-    var checked = false;
-    if (el.checked) checked = true;
-    allNodes.forEach(function(n) {
-        if (nodesObj[n.value].meshid == mid) n.checked = checked;      
-    });
-    return true;
-}
-function selAllNodes(el) {
-  var allNodes = Q('mRunTbl').querySelectorAll('input[type="checkbox"][name="runOn[]"]');
-  var checked = false;
-  if (el.checked) checked = true;
-  allNodes.forEach(function(n) {
-      n.checked = checked;      
-  });
-  return true;
-}
-
-function doOnLoad() {
-  redrawScriptTree();
-  selectPreviouslySelectedScript();
-  updateNodesTable();
-  parent.meshserver.send({ 'action': 'plugin', 'plugin': 'scripttask', 'pluginaction': 'loadNodeHistory', 'nodeId': parent.currentNode._id });
-  parent.meshserver.send({ 'action': 'plugin', 'plugin': 'scripttask', 'pluginaction': 'loadVariables', 'nodeId': parent.currentNode._id });  
-}
-
-function selectPreviouslySelectedScript() {
-    var sel_item = parent.getstore('_scripttask_sel_item', null)
-    if (sel_item != null) {
-      var s = document.getElementById(sel_item);
-      if (s != null) {
-        s.classList.toggle('liselected');
-        goScript(s);
-      }
-    }
-    if (sel_item != null)   parent.meshserver.send({ 'action': 'plugin', 'plugin': 'scripttask', 'pluginaction': 'loadScriptHistory', 'scriptId': sel_item });
-}
-
-function goRun() {
-    var selScript = document.querySelectorAll('.liselected');
-    if (selScript.length) {
-      var scriptId = selScript[0].getAttribute('x-data-id');
-      if (scriptId == selScript[0].getAttribute('x-folder-id'))
-      {
-          parent.setDialogMode(2, "Oops!", 1, null, 'Please select a script. A folder is currently selected.'); 
-      }
-      else {
-          parent.meshserver.send({ 'action': 'plugin', 'plugin': 'scripttask', 'pluginaction': 'runScript', 'scriptId': scriptId, 'nodes': [ parent.currentNode._id ], 'currentNodeId': parent.currentNode._id });
-      }
-    } else {
-        parent.setDialogMode(2, "Oops!", 1, null, 'No script has been selected to run on the machines.'); 
-    }
-}
-
-function goEdit() {
-    var selScript = document.querySelectorAll('.liselected');
-    if (selScript.length && (selScript[0].getAttribute('x-data-id') != selScript[0].getAttribute('x-data-folder'))) {
-      var scriptId = selScript[0].getAttribute('x-data-id');
-      window.open('/pluginadmin.ashx?pin=scripttask&user=1&edit=1&id=' + scriptId, '_blank');
-      window.callback = function(sd) {
-          parent.meshserver.send({ 'action': 'plugin', 'plugin': 'scripttask', 'pluginaction': 'editScript', 'scriptId': sd._id, 'scriptType': sd.type, 'scriptName': sd.name, 'scriptContent': sd.content, 'currentNodeId': parent.currentNode._id });
-      };
-    } else {
-      parent.setDialogMode(2, "Oops!", 1, null, 'No script has been selected to edit.'); 
-    }
-}
-
-function goAdvancedRun() {
-  var cboxes = document.getElementsByName("runOn[]");
-  var sel = [];
-  
-  cboxes.forEach((n) => {
-      if (n.checked) sel.push(n.value);
-  });
-  if (sel.length == 0) {
-      parent.setDialogMode(2, "Oops!", 1, null, 'No machines have been selected.'); 
-      return;
-  }
-  var selScript = document.querySelectorAll('.liselected');
-  if (selScript.length) {
-    var scriptId = selScript[0].getAttribute('x-data-id');
-    var sWin = window.open('/pluginadmin.ashx?pin=scripttask&user=1&schedule=1', 'schedule', "width=800,height=600");
-    sWin.scriptId = scriptId;
-    sWin.nodes = sel;
-    window.schedCallback = function(opts) {
-        parent.meshserver.send({ 
-            'action': 'plugin', 
-            'plugin': 'scripttask', 
-            'pluginaction': 'addScheduledJob', 
-            'scriptId': opts.scriptId, 
-            'nodes': opts.nodes, 
-            'currentNodeId': parent.currentNode._id,
-            'schedule': opts
+    setTimeout(show, 2500); // Never stay hidden, even if a file does not load.
+    function load(style, href) {
+        style.href = href;
+        waiting++;
+        var counted = false, done = function () { if (!counted) { counted = true; waiting--; check(); } };
+        var known = typeof kept[href] === 'string' ? Promise.resolve(kept[href]) : fetch(href, { cache: 'force-cache', credentials: 'same-origin' }).then(function (reply) {
+            if (!reply.ok) throw new Error(String(reply.status));
+            return reply.text();
         });
+        known.then(function (css) {
+            kept[href] = css;
+            if (style.href !== href) return done();
+            // Web fonts load on their own, so a slow font server does not hold up the page.
+            var fonts = '';
+            css = css.replace(/@import\s+url\([^)]*\)[^;]*;/g, function (rule) { fonts += rule; return ''; });
+            css = css.replace(/url\(\s*(['"]?)(?![a-z][a-z0-9+.-]*:|#|\/)([^'")]+)\1\s*\)/gi, function (all, quote, path) { return 'url("' + new URL(path, href).href + '")'; });
+            style.fonts.textContent = fonts;
+            style.textContent = css; // Applies at once: nothing is left to load.
+            done();
+        }).catch(function () {
+            style.addEventListener('load', done, { once: true });
+            style.textContent = '@import url("' + href + '");';
+        });
+    }
+    return {
+        load: load,
+        copy: function (link, before) {
+            var style = document.createElement('style');
+            style.fonts = document.createElement('style');
+            if (link.id) style.setAttribute('data-host-id', link.id);
+            before.parentNode.insertBefore(style.fonts, before);
+            before.parentNode.insertBefore(style, before);
+            load(style, link.href);
+            return style;
+        },
+        copied: function (work) { copied = true; if (work) styled.push(work); check(); },
+        ready: function () { data = true; check(); }
     };
-  } else {
-    parent.setDialogMode(2, "Oops!", 1, null, 'No script has been selected to run on the machines.'); 
-  }
-}
-
-var coll = document.getElementsByClassName("infoBar");
-for (var i = 0; i < coll.length; i++) {
-  coll[i].addEventListener("click", function() {
-    this.classList.toggle("active");
-    var content = this.nextElementSibling;
-    if (content.style.display === "block") {
-      content.style.display = "none";
-    } else {
-      content.style.display = "block";
-    }
-    content.style.maxHeight = '300px';
-    content.style.overflowY = 'scroll';
-    resizeIframe();
-  });
-}
-
-function goDownload() {
-  var isSelected = document.querySelectorAll('.liselected');
-  if (isSelected.length == 0) return;
-  var sel = isSelected[0];
-  var id = sel.getAttribute('x-data-id');
-  if (id == sel.getAttribute('x-data-folder')) return;
-  window.location = '/pluginadmin.ashx?pin=scripttask&user=1&dl='+id;
-}
-function addScript(name, content, path) {
-  // file type testing
-  var n = name.split('.').pop().toLowerCase();
-  if (content.split('\n')[0][0] == '#' && content.split('\n')[0][1] == '!') n = 'bash';
-  if (['ps1', 'bat', 'bash'].indexOf(n) !== -1) {
-    parent.meshserver.send({ action: 'plugin', plugin: 'scripttask', pluginaction: 'addScript', name: name, content: content, path: path, filetype: n });
-  }
-  else {
-    parent.setDialogMode(2, "Oops!", 1, null, 'Currently accepted filetypes are .ps1, .bat, and bash scripts.'); 
-  }
-}
-function redrawScriptTree() {
-  var lastpath = null;
-  var str = '';
-  var indent = 0;
-  var folder_id = null;
-  str += '<div style="display: block;overflow-y: auto;max-height: 700px;">'
-  scriptTree.forEach(function(f) {
-    if (f.path != lastpath && f.type == 'folder') {
-      indent = (f.path.match(/\//g) || []).length + 1;
-      var name = f.path.match(/[^\/]+$/);
-      folder_id = f._id;
-      str += '<div draggable="true" x-data-path="' + f.path + '" x-data-id="' + f._id + '" x-data-folder="' + folder_id + '" style="margin-left: ' + indent + 'em;" class="lifolder" onclick="toggleCollapse(this);"><span class="fname">' + name + '</span></div>';
-      lastpath = f.path;
-      indent += 1;
-    }
-    if (f.type != 'folder') {
-        str += '<div id="' + f._id + '" draggable="true"  x-data-path="' + f.path + '" x-data-id="' + f._id + '" x-data-folder="' + folder_id + '" style="margin-left: ' + indent + 'em;" class="liscript" onclick="goScript(this);"><span class="fname">' + f.name + '</span> [<span class="ftype">' + f.filetype + '</span>]</div>';
-    }
-
-  });
-  str += '</div>';
-  document.getElementById('scriptContainer').innerHTML = str;
-  var liScripts = document.querySelectorAll('.liscript');
-  var liFolders = document.querySelectorAll('.lifolder');
-  liScripts.forEach(function(el) {
-    el.addEventListener('mousedown', function() { elementDragged = true; });
-    el.addEventListener('mouseup', function() { elementDragged = false; });
-    el.addEventListener('dragstart', function(evt) { evt.dataTransfer.setData('text/plain', evt.target.getAttribute('x-data-id')); });
-  });
-  liFolders.forEach(function(el) {
-    el.addEventListener('drop', dropMove);
-    el.addEventListener('dragover', function(e) { e.preventDefault(); });
-    el.addEventListener('mousedown', function() { elementDragged = true; });
-    el.addEventListener('mouseup', function() { elementDragged = false; });
-    el.addEventListener('dragstart', function(evt) { evt.dataTransfer.setData('text/plain', evt.target.getAttribute('x-data-id')); });
-  });
-  resizeIframe();
-  selectPreviouslySelectedScript();
-}
-  parent.pluginHandler.scripttask.newScriptTree = function(message) {
-      scriptTree = message.event.tree;
-      redrawScriptTree();
-  }
-  parent.pluginHandler.scripttask.loadHistory = function(message) {
-      // cache script names
-      var nNames = {};
-      parent.nodes.forEach(function(n){ 
-         nNames[n._id] = n.name; 
-      });
-      if (message.event.nodeHistory != null && message.event.nodeId == parent.currentNode._id) {
-          var nHistTbl = document.getElementById('nHistTbl');
-          var rows = nHistTbl.querySelectorAll('.stNHRow');
-          if (rows.length) {
-              rows.forEach(function(r) {
-                 r.parentNode.removeChild(r); 
-              });
-          }
-          if (message.event.nodeHistory.length) {
-              message.event.nodeHistory.forEach(function(nh) {
-                 nh.latestTime = Math.max(nh.completeTime, nh.queueTime, nh.dispatchTime, nh.dontQueueUntil); 
-              });
-              message.event.nodeHistory.sort((a, b) => (a.latestTime < b.latestTime) ? 1 : -1);
-              message.event.nodeHistory.forEach(function(nh) {
-                  nh = prepHistory(nh);
-                  let tpl = '<td>' + nh.timeStr + '</td> \
-                    <td>' + nh.runBy + '</td> \
-                    <td>' + nh.scriptName + '</td> \
-                    <td>' + nh.statusTxt + '</td> \
-                    <td>' + nh.returnTxt + '</td>';
-                  let tr = nHistTbl.insertRow(-1);
-                  tr.innerHTML = tpl;
-                  tr.classList.add('stNHRow');
-              });
-          }
-      }
-      var currentScript = document.getElementById('scriptHistory');
-      var currentScriptId = currentScript.getAttribute('x-data-id');
-      if (message.event.scriptHistory != null && message.event.scriptId == currentScriptId) {
-          var sHistTbl = document.getElementById('sHistTbl');
-          var rows = sHistTbl.querySelectorAll('.stSHRow');
-          if (rows.length) {
-              rows.forEach(function(r) {
-                 r.parentNode.removeChild(r); 
-              });
-          }
-          if (message.event.scriptHistory.length) {
-              message.event.scriptHistory.forEach(function(nh) {
-                 nh.latestTime = Math.max(nh.completeTime, nh.queueTime, nh.dispatchTime, nh.dontQueueUntil); 
-              });
-              message.event.scriptHistory.sort((a, b) => (a.latestTime < b.latestTime) ? 1 : -1);
-              message.event.scriptHistory.forEach(function(nh) {
-                  nh = prepHistory(nh);
-                  let tpl = '<td>' + nh.timeStr + '</td> \
-                    <td>' + nh.runBy + '</td> \
-                    <td>' + nNames[nh.node] + '</td> \
-                    <td>' + nh.statusTxt + '</td> \
-                    <td>' + nh.returnTxt + '</td>';
-                  let tr = sHistTbl.insertRow(-1);
-                  tr.innerHTML = tpl;
-                  tr.classList.add('stSHRow');
-              });
-          }
-      }
-      resizeIframe();
-  }
-  function prepHistory(nh) {
-      var nowTime = Math.floor(new Date() / 1000);
-      var d = new Date(0);
-      d.setUTCSeconds(nh.latestTime);
-      nh.timeStr = d.toLocaleString();
-      if (nh.errorVal != null) { nh.returnTxt = nh.errorVal; } else { nh.returnTxt = nh.returnVal; }
-      nh.statusTxt = 'Queued';
-      if (nh.dispatchTime != null) nh.statusTxt = 'Running';
-      if (nh.errorVal != null) nh.statusTxt = 'Error';
-      if (nh.returnVal != null) nh.statusTxt = 'Completed';
-      if (nh.dontQueueUntil > nowTime) nh.statusTxt = 'Scheduled'; 
-      if (nh.returnTxt == null) nh.returnTxt = '&nbsp;';
-      if (nh.statusTxt == 'Completed') {
-          nh.statusTxt = '<span title="Completed ' + secondsToHms((nh.completeTime - nh.dispatchTime)) + '">' + nh.statusTxt + '</span>';
-      }
-      if (isJsonString(nh.returnTxt)) {
-          try {
-              nh.returnObj = JSON.parse(nh.returnTxt);
-              nh.returnTxt = 'Object: ';
-              nh.returnTxt += '' + JSON.stringify(nh.returnObj, null, 2);
-              nh.returnTxt = nh.returnTxt.replace(/\n\s*\n/g, '\n');
-              nh.returnTxt = nh.returnTxt.replace(/(?:\r\n|\r|\n)/g, '<br />');
-          } catch(e) { }
-      } else {
-          if (typeof nh.returnTxt == 'string') {
-              nh.returnTxt = nh.returnTxt.replace(/\n\s*\n/g, '\n');
-              nh.returnTxt = nh.returnTxt.replace(/(?:\r\n|\r|\n)/g, '<br />');
-          }
-      }
-      return nh;
-  }
-  parent.pluginHandler.scripttask.loadVariables = function(message) {
-      if (message.event.vars.length) {
-          var vars = message.event.vars;
-          vars.forEach(function(vd) {
-              switch (vd.scope) {
-                  case 'global':
-                      vd.scopeTargetTxt = vd.scopeTargetHtml = 'N/A';
-                  break;
-                  case 'script':
-                      var s = scriptTree.filter(obj => { return obj._id === vd.scopeTarget })[0]
-                      vd.scopeTargetHtml = '<span title="' + s.path + '">' + s.name + '</span>';
-                      vd.scopeTargetTxt = s.name;
-                  break;
-                  case 'mesh':
-                      vd.scopeTargetTxt = vd.scopeTargetHtml = parent.meshes[vd.scopeTarget].name;
-                  break;
-                  case 'node':
-                      var n = parent.nodes.filter(obj => { return obj._id === vd.scopeTarget })[0]
-                      vd.scopeTargetHtml = '<span title="' + n.meshnamel + '">' + n.name + '</span>';
-                      vd.scopeTargetTxt = n.name;
-                  break;
-                  default:
-                      vd.scopeTargetTxt = vd.scopeTargetHtml = 'N/A';
-                  break;
-              }
-              vd.scopeTxt = varScopes[vd.scope];
-          })
-          var ordering = { 'global': 0, 'script': 1, 'mesh': 2, 'node': 3 }
-          vars.sort((a, b) => {
-              return (ordering[a.scope] - ordering[b.scope]) 
-                || a.name.localeCompare(b.name)
-                || a.scopeTargetTxt.localeCompare(b.scopeTargetTxt);
-          });
-          variables = vars;
-          parseVariables();
-      }
-  }
-  function parseVariables() {
-      var vTbl = document.getElementById('varTbl');
-      var rows = vTbl.querySelectorAll('.stVRow');
-      
-      if (rows.length) {
-          rows.forEach(function(r) {
-             r.parentNode.removeChild(r); 
-          });
-      }
-      var scriptEl = document.querySelectorAll('.liselected');
-      if (scriptEl.length != 1) return;
-      var el = scriptEl[0];
-      scopeTargetScriptId = el.getAttribute('x-data-id');
-      variables.forEach(function(vd) {
-          if (vd.scope == 'script' && vd.scopeTarget != scopeTargetScriptId) return;
-          if (vd.scope == 'mesh' && vd.scopeTarget != parent.currentNode.meshid) return;
-          if (vd.scope == 'node' && vd.scopeTarget != parent.currentNode._id) return;
-          let actionHtml = '<span class="flink" onclick="editVar(this);">Edit</span> <span class="flink" onclick="delVar(this);">Delete</span>';
-          let tpl = '<td>' + vd.name + '</td> \
-            <td>' + vd.value + '</td> \
-            <td>' + vd.scopeTxt + '</td> \
-            <td>' + vd.scopeTargetHtml + '</td> \
-            <td>' + actionHtml + '</td>';
-          let tr = vTbl.insertRow(-1);
-          tr.innerHTML = tpl;
-          tr.classList.add('stVRow');
-          tr.setAttribute('x-data-id', vd._id);
-      })
-  }
-  parent.pluginHandler.scripttask.loadSchedule = function(message) {
-      // cache script names
-      var nNames = {}, sNames = {};
-      parent.nodes.forEach(function(n){ 
-         nNames[n._id] = n.name; 
-      });
-      scriptTree.forEach(function(s) {
-         if (s.type == 'script') sNames[s._id] = s.name;
-      });
-      if (message.event.nodeSchedule != null && message.event.nodeId == parent.currentNode._id) {
-          var nTbl = document.getElementById('nSchTbl');
-          var rows = nTbl.querySelectorAll('.stNSRow');
-          if (rows.length) {
-              rows.forEach(function(r) {
-                 r.parentNode.removeChild(r); 
-              });
-          }
-          if (message.event.nodeSchedule.length) {
-              message.event.nodeSchedule.forEach(function(nh) {
-                  nh = prepSchedule(nh);
-                  let tpl = '<td>' + sNames[nh.scriptId] + '</td> \
-                    <td>' + nh.scheduledBy + '</td> \
-                    <td>' + nh.everyTxt + '</td> \
-                    <td>' + nh.startedTxt + '</td> \
-                    <td>' + nh.endingTxt + '</td> \
-                    <td>' + nh.lastRunTxt + '</td> \
-                    <td>' + nh.nextRunTxt + '</td> \
-                    <td>' + nh.actionTxt + '</td>';
-                  let tr = nTbl.insertRow(-1);
-                  tr.innerHTML = tpl;
-                  tr.classList.add('stNSRow');
-                  tr.setAttribute('x-data-id', nh._id);
-              });
-          }
-      }
-      var currentScript = document.getElementById('scriptHistory');
-      var currentScriptId = currentScript.getAttribute('x-data-id');
-      if (message.event.scriptSchedule != null && message.event.scriptId == currentScriptId) {
-          var sTbl = document.getElementById('sSchTbl');
-          var rows = sTbl.querySelectorAll('.stSSRow');
-          if (rows.length) {
-              rows.forEach(function(r) {
-                 r.parentNode.removeChild(r); 
-              });
-          }
-          if (message.event.scriptSchedule.length) {
-              message.event.scriptSchedule.forEach(function(nh) {
-                  nh = prepSchedule(nh);
-                  let tpl = '<td>' + nNames[nh.node] + '</td> \
-                    <td>' + nh.scheduledBy + '</td> \
-                    <td>' + nh.everyTxt + '</td> \
-                    <td>' + nh.startedTxt + '</td> \
-                    <td>' + nh.endingTxt + '</td> \
-                    <td>' + nh.lastRunTxt + '</td> \
-                    <td>' + nh.nextRunTxt + '</td> \
-                    <td>' + nh.actionTxt + '</td>';
-                  let tr = sTbl.insertRow(-1);
-                  tr.innerHTML = tpl;
-                  tr.classList.add('stSSRow');
-                  tr.setAttribute('x-data-id', nh._id);
-              });
-          }
-      }
-      resizeIframe();
-  }
-  function prepSchedule(nh) {
-      nh.everyTxt = nh.interval + ' ';
-      switch (nh.recur) {
-          case 'once':
-            nh.everyTxt = 'Once';
-          break;
-          case 'minutes':
-            nh.everyTxt += 'minute';
-          break;
-          case 'hourly':
-            nh.everyTxt += 'hour';
-          break;
-          case 'daily':
-            nh.everyTxt += 'day';
-          break;
-          case 'weekly':
-            nh.everyTxt += 'week';
-          break;
-          case 'monthly':
-            nh.everyTxt += 'month';
-          break;
-      }
-      if (nh.interval > 1) nh.everyTxt += 's';
-      
-      if (nh.recur == 'weekly') {
-          nh.daysOfWeek = nh.daysOfWeek.map(el => Number(el));
-          nh.everyTxt += ' (';
-          nh.daysOfWeek.forEach(function(num) {
-              switch(num) {
-                  case 0: nh.everyTxt += 'S'; break;
-                  case 1: nh.everyTxt += 'M'; break;
-                  case 2: nh.everyTxt += 'T'; break;
-                  case 3: nh.everyTxt += 'W'; break;
-                  case 4: nh.everyTxt += 'R'; break;
-                  case 5: nh.everyTxt += 'F'; break;
-                  case 6: nh.everyTxt += 'S'; break;
-              }
-          });
-          nh.everyTxt += ')';
-      }
-      
-      var d = new Date(0); d.setUTCSeconds(nh.startAt);
-      nh.startedTxt = d.toLocaleString();
-      d = new Date(0); d.setUTCSeconds(nh.endAt);
-      nh.endingTxt = d.toLocaleString();
-      if (nh.endAt == null) nh.endingTxt = 'Never';
-      if (nh.recur == 'once') nh.endingTxt = 'After first run';
-      d = new Date(0); d.setUTCSeconds(nh.lastRun);
-      nh.lastRunTxt = d.toLocaleString();
-      if (nh.lastRun == null) nh.lastRunTxt = 'Never';
-      d = new Date(0); d.setUTCSeconds(nh.nextRun);
-      nh.nextRunTxt = d.toLocaleString();
-      if (nh.nextRun == null) nh.nextRunTxt = 'Never';
-      if (nh.nextRun < nh.lastRun) nh.nextRunTxt = 'Running now';
-      
-      nh.actionTxt = '<span class="delSched" onclick="deleteSchedule(this);">Delete</span>';
-      return nh;
-  }
-  function secondsToHms(d) {
-    d = Number(d);
-    if (d == 0) return "immediately";
-    var h = Math.floor(d / 3600);
-    var m = Math.floor(d % 3600 / 60);
-    var s = Math.floor(d % 3600 % 60);
-
-    var hDisplay = h > 0 ? h + (h == 1 ? " hour, " : " hours, ") : "";
-    var mDisplay = m > 0 ? m + (m == 1 ? " minute, " : " minutes, ") : "";
-    var sDisplay = s > 0 ? s + (s == 1 ? " second" : " seconds") : "";
-    return "in " + hDisplay + mDisplay + sDisplay; 
-  }
-  function isJsonString(str) {
-    try {
-        JSON.parse(str);
-    } catch (e) {
-        return false;
-    }
-    return true;
-  }
-  function newVarEx() {
-      var name = parent.document.getElementById('stvarname').value;
-      var scope = parent.document.getElementById('stvarscope').value;
-      var value = parent.document.getElementById('stvarvalue').value;
-      var scopeTarget = null;
-      if (scope == 'script') {
-          var scriptEl = document.querySelectorAll('.liselected');
-          if (scriptEl.length != 1) return;
-          var el = scriptEl[0];
-          scopeTarget = el.getAttribute('x-data-id');
-      } else if (scope == 'mesh') {
-          scopeTarget = parent.currentNode.meshid;
-      } else if (scope == 'node') {
-          scopeTarget = parent.currentNode._id;
-      }
-      parent.meshserver.send({ action: 'plugin', plugin: 'scripttask', pluginaction: 'newVar', name: name, scope: scope, scopeTarget: scopeTarget, value: value, currentNodeId: parent.currentNode._id });
-
-  }
-  function newVar() {
-      parent.setDialogMode(2, "New Variable", 3, newVarEx, 'Variable Name: <input type="text" id=stvarname /><br />Scope: <select id=stvarscope><option value="global">Global</option><option value="script">Script</option><option value="mesh">Mesh</option><option value="node">Node</option></select><br />Value: <input id="stvarvalue" type="text" />'); 
-      parent.focusTextBox('stvarname');
-  }
-  function editVarEx() {
-      var varid = parent.document.getElementById('stvarid').value;
-      var name = parent.document.getElementById('stvarname').value;
-      var scope = parent.document.getElementById('stvarscope').value;
-      var value = parent.document.getElementById('stvarvalue').value;
-      var scopeTarget = null;
-      if (scope == 'script') {
-          var scriptEl = document.querySelectorAll('.liselected');
-          if (scriptEl.length != 1) return;
-          var el = scriptEl[0];
-          scopeTarget = el.getAttribute('x-data-id');
-      } else if (scope == 'mesh') {
-          scopeTarget = parent.currentNode.meshid;
-      } else if (scope == 'node') {
-          scopeTarget = parent.currentNode._id;
-      }
-      parent.meshserver.send({ action: 'plugin', plugin: 'scripttask', pluginaction: 'editVar', id: varid, name: name, scope: scope, scopeTarget: scopeTarget, value: value, currentNodeId: parent.currentNode._id });
-  }
-  function editVar(el) {
-      var vid = el.parentNode.parentNode.getAttribute('x-data-id');
-      var v = variables.filter(obj => { return obj._id === vid })[0];
-      var soptHtml = '';
-      for (const [k, t] of Object.entries(varScopes)) {
-          soptHtml += '<option value="' + k + '"';
-          if (v.scope == k) soptHtml += ' selected';
-          soptHtml += '>' + t + '</option>';
-      }
-      parent.setDialogMode(2, "Edit Variable", 3, editVarEx, 'Variable Name: <input type="text" id=stvarname value="' + v.name + '" /><br />Scope: <select id=stvarscope>' + soptHtml + '</select><br />Value: <input id="stvarvalue" type="text" value="' + v.value + '" /><input type="hidden" id="stvarid" value="' + vid + '" />'); 
-      parent.focusTextBox('stvarname');
-  }
-  function delVarEx() {
-      var varid = parent.document.getElementById('stvarid').value;
-      parent.meshserver.send({ action: 'plugin', plugin: 'scripttask', pluginaction: 'deleteVar', id: varid, currentNodeId: parent.currentNode._id });
-
-  }
-  function delVar(el) {
-      var vid = el.parentNode.parentNode.getAttribute('x-data-id');
-      var v = variables.filter(obj => { return obj._id === vid })[0];
-      parent.setDialogMode(2, "Delete Variable", 3, delVarEx, 'Are you sure you want to delete this?<input type="hidden" id="stvarid" value="' + vid + '" /><br />Name: '+ v.name +'<br />Scope: '+ varScopes[v.scope] +'<br />Value: '+ v.value); 
-  }
-  function renameEx() {
-    var name = parent.document.getElementById('stfilename').value;
-    var id = parent.document.getElementById('stid').value;
-    parent.meshserver.send({ action: 'plugin', plugin: 'scripttask', pluginaction: 'rename', name: name, id: id, currentNodeId: parent.currentNode._id });
-  }
-  function goRename() {
-    var scriptEl = document.querySelectorAll('.liselected');
-    if (scriptEl.length != 1) return;
-    var el = scriptEl[0];
-    var name = el.querySelector('.fname').innerHTML;
-    var id = el.getAttribute('x-data-id');
-    parent.setDialogMode(2, "Rename " + name, 3, renameEx, '<input type="text"  value="' + name + '" id=stfilename style=width:100% /><input type="hidden" id="stid" value="' + id + '" />'); 
-    parent.focusTextBox('stfilename');
-  }
-  function newEx() {
-    var name = parent.document.getElementById('stfilename').value;
-    var parent_id = parent.document.getElementById('stfolderid').value;
-    var fileType = parent.document.getElementById('stfiletype').value;
-    parent.meshserver.send({ action: 'plugin', plugin: 'scripttask', pluginaction: 'new', name: name, parent_id: parent_id, filetype: fileType, currentNodeId: parent.currentNode._id });
-  }
-  function goNew() {
-    var scriptEl = document.querySelectorAll('.liselected');
-    var folder_id = null;
-    if (scriptEl.length > 0) {
-        var el = scriptEl[0];
-        folder_id = el.getAttribute('x-data-folder');
-    }
-    parent.setDialogMode(2, "New Script", 3, newEx, 'Name: <input type="text"  value="' + name + '" id=stfilename style=width:100% /><br />Type:<select id="stfiletype"><option value="bash">Bash</option><option value="bat">BAT</option><option value="ps1">PS1</option></select><input type="hidden" id="stfolderid" value="' + folder_id + '" />'); 
-    parent.focusTextBox('stfilename');
-  }
-  function newFolderEx() {
-    var name = parent.document.getElementById('stfoldername').value;
-    var parent_id = parent.document.getElementById('stfolderid').value;
-    parent.meshserver.send({ action: 'plugin', plugin: 'scripttask', pluginaction: 'newFolder', name: name, parent_id: parent_id });
-  }
-  function goNewFolder() {
-    var scriptEl = document.querySelectorAll('.liselected');
-    var folder_id = null;
-    if (scriptEl.length > 0) {
-      var el = scriptEl[0];
-      folder_id = el.getAttribute('x-data-folder');
-    }
-    parent.setDialogMode(2, "New Folder", 3, newFolderEx, '<input type="text"  value="" id=stfoldername style=width:100% /><input type="hidden" id="stfolderid" value="' + folder_id + '" />'); 
-    parent.focusTextBox('stfoldername');
-  }
-  function goScript(el) {
-    var xdi = el.getAttribute('x-data-id');
-    var scriptEls = document.querySelectorAll('.liselected');
-    parent.putstore('_scripttask_sel_item', xdi);
-    scriptEls.forEach(function(e) {
-      e.classList.remove('liselected');
-    })
-    el.classList.add('liselected');
-    Q('scriptHistory').setAttribute('x-data-id', el.getAttribute('x-data-id'));
-    if (xdi != el.getAttribute('x-data-folder')) {
-        parent.meshserver.send({ action: 'plugin', plugin: 'scripttask', pluginaction: 'loadScriptHistory', scriptId: xdi });
-    }
-    parseVariables();
-  }
-  function deleteEx() {
-    var id = parent.document.getElementById('stdelid').value;
-    parent.meshserver.send({ action: 'plugin', plugin: 'scripttask', pluginaction: 'delete', id: id });
-  }
-  function goDelete() {
-    var els = document.querySelectorAll('.liselected');
-    if (els.length == 0) return;
-    var el = els[0];
-    var name = el.innerHTML;
-    var id = el.getAttribute('x-data-id');
-    parent.setDialogMode(2, "Delete " + name, 3, deleteEx, 'Are you sure? <input type="hidden" id="stdelid" value="' + id + '" />'); 
-  }
-  function deleteScheduleEx() {
-    var id = parent.document.getElementById('stdelid').value;
-    parent.meshserver.send({ action: 'plugin', plugin: 'scripttask', pluginaction: 'delete', id: id });
-  }
-  function deleteSchedule(el) {
-      var id = el.parentNode.parentNode.getAttribute('x-data-id');
-      parent.setDialogMode(2, "Delete Schedule", 3, deleteScheduleEx, 'Are you sure you want to delete this schedule? <input type="hidden" id="stdelid" value="' + id + '" />'); 
-  }
-  function toggleCollapse(el) {
-    var xdf = el.getAttribute('x-data-path');
-    var folderEls = document.querySelectorAll('.lifolder, .liscript');
-    var showHide = null;
-    folderEls.forEach(function(e){
-      if (e === el) return;
-      if (e.getAttribute('x-data-path').indexOf(xdf) !== -1) {
-        if (e.style.display == 'none') { 
-          if (showHide === null) showHide = '';
-        } else {
-          if (showHide === null) showHide = 'none';
-        }
-        e.style.display = showHide; 
-      }
-    });
-    goScript(el);
-  }
-  function handleFileSelect(evt) {
-    evt.preventDefault();
-    var files = evt.dataTransfer.files; // FileList object
-    // files is a FileList of File objects. List some properties.
-    QV('dropBlock', false);
-    var output = [];
-    fileUpload(files);
-    elementDragged = false;
-    if (dragTimer != null) dragTimer = null;
-    //document.getElementById('list').innerHTML = '<ul>' + output.join('') + '</ul>';
-  }
-  
-  function fileUpload(files) {
-    if (files == null) files = document.getElementById('files').files;
-    var path = null;
-    var isSelected = document.querySelectorAll('.liselected');
-    if (isSelected.length) {
-      var sel = isSelected[0];
-      path = sel.getAttribute('x-data-path');
-    }
-    for (var i = 0, f; f = files[i]; i++) {
-      var reader = new FileReader();
-      reader.fileName = f.name;
-      reader.readAsBinaryString(f);
-      reader.addEventListener('loadend', function(e, file){
-          addScript(e.currentTarget.fileName, e.currentTarget.result, path);
-      });
-    }
-  }
-
-  var dropZone = document.getElementById('scriptTaskUser');
-  var dropBlock = document.getElementById('dropBlock');
-  var dragTimer = null;
-  function allowDrag(e) {
-      if (!elementDragged) {  // Test that the item being dragged is a valid one
-          e.dataTransfer.dropEffect = 'copy';
-          QV('dropBlock', true);
-          e.preventDefault();
-          clearTimeout(dragTimer);
-          dragTimer = setTimeout(function(){ dragCounter = 0; QV('dropBlock', false); }, 100);
-      }
-  }
-  
-  function dropMove(evt) {
-    const move_id = evt.dataTransfer.getData('text');
-    const container_id = evt.target.parentNode.getAttribute('x-data-id');
-    parent.meshserver.send({ action: 'plugin', plugin: 'scripttask', pluginaction: 'move', id: move_id, to: container_id });
-  }
-  // file upload events
-  window.addEventListener('dragenter', function(e) {
-      dragCounter++;
-  });
-  dropZone.addEventListener('dragenter', allowDrag);
-  dropZone.addEventListener('dragover', allowDrag);
-  dropZone.addEventListener('dragleave', function(e) {
-      dragCounter--;
-      if (dragCounter == 0) {
-        QV('dropBlock', false);
-        elementDragged = false;
-      }
-  });
-  dropZone.addEventListener('drop', handleFileSelect);
-  
+})();
 </script>
-</html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ScriptTask</title>
+<style id="scriptTaskLayout">
+/* Layout only. Fonts, colors, buttons, tables, forms and dialogs come from
+   MeshCentral's own stylesheets (copied from the page around this frame), so
+   MeshCentral themes and night mode apply here as well. */
+*{box-sizing:border-box;min-width:0}html,body{height:100%}html body{margin:0;padding:0;width:auto;min-width:0;background:transparent;overflow:auto}
+main{padding:0 2px 24px}main h1{font-size:1.45em;font-weight:700;margin:0;overflow-wrap:anywhere}h2{font-size:1.15em;margin:0 0 10px}h3{font-size:1em;font-weight:700;margin:14px 0 4px}h1,h2,h3{color:inherit!important;background:none!important;padding:0!important}
+.top{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:flex-end;justify-content:space-between;margin-bottom:10px}.top .nav{flex:1 1 auto}.top .acts{padding-bottom:4px}
+.head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;margin-bottom:10px}.acts,.stbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.acts.line{flex-wrap:nowrap}
+.stbar{padding:5px 0;margin-bottom:4px}.stbar .form-control,.stbar .form-select{width:auto}.stbar .form-control{flex:0 1 260px}.gap{flex:1 1 0}
+.cards{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.cards button{flex:0 1 210px;display:flex;justify-content:space-between;align-items:baseline;gap:12px}.cards b{font-size:1.25em}
+.scroll{overflow-x:auto}table{white-space:nowrap;border-collapse:collapse;width:100%}main td,main th{padding-right:28px!important;text-align:left}main td:last-child,main th:last-child{width:100%;padding-right:8px!important}tr[data-a]{cursor:pointer}
+main .pk{padding:0 14px 0 8px!important;width:1px}.pk input{margin:0;vertical-align:middle;cursor:pointer}td small{display:block}.desc{max-width:420px;overflow:hidden;text-overflow:ellipsis;display:block}.out{max-width:560px;overflow:hidden;text-overflow:ellipsis;display:block;text-align:left}
+.mix{display:flex;width:150px;height:9px;gap:2px;background:rgba(128,128,128,.3)}.mix u{display:block}.ok{background:#00a47a}.no{background:#e04b3a}.go{background:#3498db}.wa{background:#8a8f94}
+.two{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:20px;align-items:start}.box{border:1px solid rgba(128,128,128,.45);border-radius:6px;padding:14px}.ask{border-top:1px solid rgba(128,128,128,.45);padding-top:8px;margin-top:8px}
+textarea.code,pre.code{font:14px/1.5 ui-monospace,Consolas,monospace;width:100%;margin:0;padding:10px}textarea.code{min-height:360px;height:calc(100vh - 330px);resize:vertical;white-space:pre;tab-size:4}pre.code{max-height:44vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid rgba(128,128,128,.45);border-radius:4px;background:rgba(128,128,128,.12);color:inherit}
+label.f{display:block;margin-bottom:10px}label.f>span{display:block;margin-bottom:3px}label.f input,label.f select{width:100%}.ck{display:flex;gap:8px;align-items:center;margin-bottom:8px;cursor:pointer}.ck input{flex:none;margin:0}
+.stdlg{width:min(860px,96vw);max-height:94vh;padding:0;border:1px solid rgba(128,128,128,.6);border-radius:6px;color:inherit;overflow:auto}.stdlg::backdrop{background:rgba(0,0,0,.6)}.stdlg.narrow{width:min(600px,96vw)}
+.dh,.df{display:flex;gap:8px;align-items:center;padding:10px 16px}.dh{justify-content:space-between;border-bottom:1px solid rgba(128,128,128,.45);font-size:1.2em;overflow-wrap:anywhere}.df{border-top:1px solid rgba(128,128,128,.45);justify-content:flex-end;position:sticky;bottom:0;background:inherit}.db{padding:14px 16px}
+.wiz .db{min-height:min(400px,56vh)}.steps{display:flex;gap:4px;padding:10px 16px 0;margin:0;list-style:none}.steps li{flex:1;border-top:4px solid rgba(128,128,128,.4);padding-top:4px;opacity:.75}.steps .on{border-color:#3498db;font-weight:700;opacity:1}.steps .was{border-color:#00a47a}
+.list{max-height:290px;overflow:auto;border:1px solid rgba(128,128,128,.45)}.list label{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;padding:6px 10px;border-bottom:1px solid rgba(128,128,128,.25);align-items:center;cursor:pointer}.list label:hover{background:rgba(128,128,128,.15)}.list input{margin:0}.list.none{padding:14px}
+.row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}.pair{display:flex;gap:6px}label.f .pair{display:flex}label.f .pair input{width:90px;flex:none}.days,.modes{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}dl{display:grid;grid-template-columns:150px minmax(0,1fr);gap:7px 12px;margin:0}dt{font-weight:400;opacity:.75}dd{margin:0;overflow-wrap:anywhere}
+.warnbox{background:#5a3d00;color:#ffe3a6;padding:9px 12px;border-radius:4px;margin-top:14px}.mut{opacity:.75}.lnk{border:0;background:none;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}.lnk.name{font-weight:700;color:#4aa3e0}[data-bs-theme=light] .lnk.name,html.st-classic body:not(.night) .lnk.name{color:#0a5a9c}.lnk:hover{text-decoration:underline}
+.toast2{position:fixed;right:16px;bottom:16px;z-index:9;max-width:min(460px,90vw);background:#24425e;color:#fff;border-radius:4px;padding:10px 14px;display:none}.toast2.bad{background:#a32a1c}
+/* MeshCentral's active tab and pressed button colors differ per theme; a pressed filter always stays readable. */
+.cards button[aria-pressed=true]{outline:2px solid #3498db}
+/* The classic UI has no component styles, so the few that are needed are here. */
+html.st-classic button.btn{cursor:pointer}html.st-classic .btn-primary,html.st-classic .btn-success{font-weight:bold}html.st-classic .btn-danger:not(:disabled){color:#c22}
+html.st-classic .nav-tabs{display:flex;gap:2px}html.st-classic .nav-link{border:0;padding:4px 14px;cursor:pointer;background:#c8c8c8;color:#000;font:inherit}html.st-classic .nav-link.active{background:#036;color:#fff}
+html.st-classic th{background:gray;color:#fff;padding:4px 6px}html.st-classic td{padding:5px 6px;border-bottom:1px solid rgba(128,128,128,.4);vertical-align:middle}html.st-classic tbody tr:hover{background:rgba(128,128,128,.15)}
+html.st-classic .badge{font-weight:bold;padding:1px 7px;border-radius:3px;color:#fff;background:#666}html.st-classic .text-bg-success{background:#1c7a43}html.st-classic .text-bg-danger{background:#b3261e}html.st-classic .text-bg-warning{background:#8a5a00}html.st-classic .text-bg-info{background:#1f6fae}
+html.st-classic .stdlg{background:#fff;color:#000}html.st-classic .night .stdlg{background:#222;color:#ddd}html.st-classic input:not([type=checkbox]):not([type=radio]),html.st-classic select,html.st-classic textarea{padding:3px 5px;font-size:inherit}
+@media(max-width:800px){.two,.row2{grid-template-columns:minmax(0,1fr)}textarea.code{height:360px}dl{grid-template-columns:minmax(0,1fr);gap:2px}dd{margin-bottom:8px}.steps{font-size:13px}}
+</style></head>
+<body><main id="main"></main><dialog id="stDialog" class="stdlg"></dialog><div id="toast" class="toast2" role="status"></div><input id="uploadInput" type="file" multiple hidden accept=".ps1,.bat,.cmd,.bash,.sh">
+<script>
+'use strict';
+(function(){
+// ---------- MeshCentral look ----------
+// 'modern' (default3, Bootstrap) or 'classic' (default, style.css).
+let UI='classic',hostStylesCopied=false;
+function adoptHost(){
+  try{
+    var pd=parent.document,root=document.documentElement;
+    if(!hostStylesCopied){
+      hostStylesCopied=true;
+      UI=pd.getElementById('theme-stylesheet')||pd.querySelector('link[href*="style-bootstrap"]')?'modern':'classic';
+      root.classList.add('st-'+UI);
+      var layout=document.getElementById('scriptTaskLayout');
+      Array.prototype.forEach.call(pd.querySelectorAll('head link[rel~="stylesheet"], head style'),function(node){
+        if(/HostStyle$/.test(node.id||''))return;
+        if(node.tagName==='LINK'){hostPage.copy(node,layout);return}
+        var copy=document.createElement('style');copy.textContent=node.textContent;
+        document.head.insertBefore(copy,layout);
+      });
+    }
+    var theme=pd.getElementById('theme-stylesheet'),mine=document.querySelector('[data-host-id="theme-stylesheet"]');
+    if(theme&&mine&&mine.href!==theme.href)hostPage.load(mine,theme.href);
+    var mode=pd.documentElement.getAttribute('data-bs-theme');
+    if(mode)root.setAttribute('data-bs-theme',mode);else root.removeAttribute('data-bs-theme');
+    document.body.classList.toggle('night',Boolean(pd.body&&pd.body.classList.contains('night')));
+    var holder=window.frameElement&&window.frameElement.parentElement;
+    if(holder){var cs=parent.getComputedStyle(holder);document.body.style.color=cs.color;document.body.style.fontFamily=cs.fontFamily;document.body.style.fontSize=cs.fontSize}
+  }catch(x){}
+}
+function watchTheme(){adoptHost();hostPage.copied(adoptHost);try{var pd=parent.document,pt=pd.getElementById('theme-stylesheet');new MutationObserver(adoptHost).observe(pd.documentElement,{attributes:true,attributeFilter:['class','data-bs-theme']});if(pd.body)new MutationObserver(adoptHost).observe(pd.body,{attributes:true,attributeFilter:['class']});if(pt){new MutationObserver(adoptHost).observe(pt,{attributes:true,attributeFilter:['href']});pt.addEventListener('load',adoptHost)}var own=document.querySelector('[data-host-id="theme-stylesheet"]');if(own)own.addEventListener('load',adoptHost)}catch(x){}}
+const $=(i)=>document.getElementById(i),e=(s)=>String(s??'').replace(/[&<>"']/g,(c)=>'&#'+c.charCodeAt(0)+';'),now=()=>Math.floor(Date.now()/1000),NODE=new URLSearchParams(location.search).get('node');
+const pl=(n,w)=>`${n} ${w}${n===1?'':'s'}`,when=(t)=>t?new Date(t*1000).toLocaleString([],{dateStyle:'medium',timeStyle:'short'}):'\u2014',ago=(t)=>{const m=Math.max(0,Math.round((now()-t)/60));return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'};
+const secs=(s)=>s==null||s<0?'\u2014':s<60?s+' s':s<3600?Math.floor(s/60)+' min '+s%60+' s':Math.floor(s/3600)+' h '+Math.floor(s%3600/60)+' min',mins=(s)=>s%3600===0?pl(s/3600,'hour'):pl(Math.round(s/60),'minute');
+const STATUS={ok:['Succeeded','success'],failed:['Failed','danger'],timeout:['Timed out','danger'],interrupted:['Interrupted','warning'],running:['Running','info'],waiting:['Waiting','secondary'],canceled:['Canceled','secondary'],skipped:['Skipped','secondary']},BAD=['failed','timeout','interrupted'],badge=(s)=>`<span class="badge text-bg-${STATUS[s][1]}">${STATUS[s][0]}</span>`;
+const DAYS=[[1,'Mon'],[2,'Tue'],[3,'Wed'],[4,'Thu'],[5,'Fri'],[6,'Sat'],[0,'Sun']],TYPE={ps1:'PowerShell',bat:'Batch',bash:'Bash'},MAIL=[['never','Never'],['failed','Only if a device fails'],['always','Always']],WAIT=[['0','Skip'],['1','Wait up to 1 day'],['7','Wait up to 7 days'],['30','Wait up to 30 days']],SAVE=[['all','All'],['failed','Only failures']],UNITS=[['minutes','minutes'],['hourly','hours'],['daily','days'],['weekly','weeks']];
+const LIMITS=[[300,'5 minutes'],[900,'15 minutes'],[1800,'30 minutes'],[3600,'1 hour'],[7200,'2 hours'],[28800,'8 hours'],[86400,'24 hours']],WINDOWS=[1,2,3,4,21,22,34,42,43],PAGE=50;
+const runsOn=(s)=>s.type==='bash'?'macOS and Linux':s.type==='ps1'&&s.unix?'Windows, macOS and Linux':'Windows';
+let P=new Set(),shownIds=[];
+let S=null,view=NODE?'device':'scripts',open=null,E=null,W=null,D=null,R=null,page=0,F={q:'',folder:'',type:'',aq:'',ast:'',rf:''};
+
+// ---------- MeshCentral ----------
+const nodes=()=>(Array.isArray(parent.nodes)?parent.nodes:[]).filter((n)=>n&&n.mtype===2&&n.agent),node=(id)=>nodes().find((n)=>n._id===id),online=(n)=>Boolean(n&&(n.conn&1)),mesh=(id)=>(parent.meshes||{})[id]||{};
+const fits=(n,s)=>{const w=WINDOWS.includes(n.agent.id);return s.type==='bash'?!w:w||(s.type==='ps1'&&s.unix)};
+let reqs=new Map(),reqN=0;const reqId=Math.random().toString(36).slice(2);
+function ask(action,data){return new Promise((resolve,reject)=>{const req=reqId+(++reqN),start=Date.now();
+  const timer=setTimeout(()=>{reqs.delete(req);reject(new Error('MeshCentral did not answer. Check the connection and try again.'))},45000);
+  reqs.set(req,{resolve,reject,timer});
+  (function send(){let server=null;try{server=parent.meshserver}catch(x){}
+    if(server&&server.State===2){server.send(Object.assign({},data,{action:'plugin',plugin:'scripttask',pluginaction:action,req}));return}
+    if(Date.now()-start<15000)setTimeout(send,250);else{clearTimeout(timer);reqs.delete(req);reject(new Error('MeshCentral connection is unavailable.'))}})()})}
+let soon=null,lastLoad=0;
+window.scriptTaskReceive=(m)=>{if(m.changed){if(!soon)soon=setTimeout(()=>{soon=null;if(document.hidden)return;refresh()},Math.max(900,3000-(Date.now()-lastLoad)));return}
+  const r=reqs.get(m.req);if(!r)return;reqs.delete(m.req);clearTimeout(r.timer);if(m.ok)r.resolve(m.data);else r.reject(new Error(m.data))};
+async function refresh(){lastLoad=Date.now();try{
+  const part=view==='run'&&open?ask('run',{id:open}):view==='device'?ask('device',{node:NODE}):null,data=await ask('load');S=data;
+  if(part){const got=await part;if(view==='run')R=got;else if(view==='device')D=got}
+  // An open script is not redrawn, so typing is never disturbed.
+  if(view!=='script')draw()}catch(x){toast(x.message,true);if(!S)$('main').innerHTML=`<p class="mut">${e(x.message)}</p>`}hostPage.ready()}
+// Runs an action on the server, shows its message and loads the new state.
+async function act(action,data){try{const got=await ask(action,data);if(got&&got.message)toast(got.message);return got||{}}catch(x){toast(x.message,true);return null}}
+const toast=(t,bad)=>{const x=$('toast');x.textContent=t;x.classList.toggle('bad',bad===true);x.style.display='block';const d=$('stDialog');(d.open?d:document.body).appendChild(x);clearTimeout(toast.t);toast.t=setTimeout(()=>{x.style.display='none'},bad?7000:4200)};
+
+// ---------- Building blocks ----------
+const sc=(id)=>S.scripts.find((x)=>x.id===id),btn=(a,t,c='secondary',x='')=>`<button type="button" class="btn btn-sm btn-${c}" data-a="${a}" ${x}>${t}</button>`,opt=(l,v)=>l.map((o)=>{const[a,b]=Array.isArray(o)?o:[o,o];return`<option value="${e(a)}" ${String(a)===String(v)?'selected':''}>${e(b)}</option>`}).join('');
+const sel=(id,l,v,x='')=>`<select id="${id}" class="form-select form-select-sm" ${x}>${opt(l,v)}</select>`,inp=(id,v,x='')=>`<input id="${id}" class="form-control form-control-sm" value="${e(v)}" ${x}>`,fld=(t,c)=>`<label class="f"><span>${t}</span>${c}</label>`,chk=(id,on,t,x='')=>`<label class="ck"><input id="${id}" type="checkbox" class="form-check-input" ${on?'checked':''} ${x}>${t}</label>`;
+const words=(c)=>[c.ok&&c.ok+' succeeded',c.no&&c.no+' failed',c.go&&c.go+' running',c.wa&&c.wa+' waiting',c.other&&c.other+' canceled or skipped'].filter(Boolean).join(', '),total=(c)=>c.ok+c.no+c.go+c.wa+c.other,mix=(c)=>`<div class="mix" aria-hidden="true">${['ok','no','go','wa'].map((k)=>c[k]?`<u class="${k}" style="width:${100*c[k]/total(c)}%"></u>`:'').join('')}</div>`;
+const table=(h,rows,none)=>`<div class="scroll"><table class="table table-sm table-hover align-middle mb-0"><thead><tr>${h.map((x)=>`<th ${x.startsWith('<input')?'class="pk"':''}>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')||`<tr><td colspan="${h.length}" class="mut">${none}</td></tr>`}</tbody></table></div>`;
+const paged=(list)=>{const last=Math.max(0,Math.ceil(list.length/PAGE)-1);page=Math.min(page,last);return list.slice(page*PAGE,(page+1)*PAGE)},pager=(n)=>n<=PAGE?'':btn('pg','Previous','secondary',`data-id="-1" ${page?'':'disabled'}`)+`<span>${page*PAGE+1}\u2013${Math.min(n,(page+1)*PAGE)} of ${n}</span>`+btn('pg','Next','secondary',`data-id="1" ${(page+1)*PAGE<n?'':'disabled'}`);
+const top=(acts)=>{const cur={script:'scripts',run:'activity'}[view]||view;return`<div class="top"><nav class="nav nav-tabs">${[['scripts','Scripts'],['activity','Activity'],['schedules','Schedules'],...(S.may.variables?[['settings','Settings']]:[])].map(([k,t])=>`<button type="button" class="nav-link ${k===cur?'active':''}" data-a="tab" data-id="${k}" ${k===cur?'aria-current="page"':''}>${t}</button>`).join('')}</nav><div class="acts">${acts||''}</div></div>`};
+// Rows that can be selected, to delete several at once.
+const pk=(id,name)=>`<td class="pk"><input type="checkbox" class="form-check-input" id="pk-${id}" data-p="${id}" aria-label="Select ${e(name)}" ${P.has(id)?'checked':''}></td>`,pkAll=(list)=>{shownIds=list.map((x)=>x.id);return`<input type="checkbox" class="form-check-input" id="pk-all" aria-label="Select all" title="Select all ${list.length}" ${list.length&&list.every((x)=>P.has(x.id))?'checked':''}>`},picked=(a)=>P.size?`<b>${P.size} selected</b>${btn(a,'Delete selected','danger')}${btn('unpick','Clear selection')}`:'';
+const head=(t,sub,acts)=>`<div class="head"><div><h1>${t}</h1>${sub?`<div class="mut">${sub}</div>`:''}</div><div class="acts">${acts||''}</div></div>`,csv=(id)=>btn('get','Export CSV','secondary',`data-id="report=csv${id?'&run='+encodeURIComponent(id):''}"`);
+const card=(a,k,t,n,on)=>`<button type="button" class="btn btn-sm btn-outline-secondary" aria-pressed="${on}" data-a="${a}" data-id="${k}"><span>${t}</span><b>${n}</b></button>`;
+const repeats=(s)=>{if(s.recur==='once')return'Once';const u={minutes:'minute',hourly:'hour',daily:'day',weekly:'week'}[s.recur],at=new Date(s.startAt*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});return`Every ${s.interval>1?s.interval+' '+u+'s':u}${s.recur==='weekly'?' on '+DAYS.filter(([d])=>s.days.includes(d)).map((d)=>d[1]).join(', '):''}${s.recur==='daily'||s.recur==='weekly'?' at '+at:''}${s.endAt?' until '+new Date(s.endAt*1000).toLocaleDateString():''}`};
+const names=(code)=>[...new Set([...code.matchAll(/#([A-Z][A-Z0-9_]*)(?=#)/g)].map((m)=>m[1]))],inSettings=(n)=>S.variables.some((v)=>v.name===n&&(v.scope!=='script'||v.target===E.id));
+
+// The time of the last run is kept when its results are deleted.
+const lastCell=(s,r)=>{const t=Math.max(r?r.at:0,s.last||0);return`<td title="${t?when(t):s.last===null?'':'No saved run'}">${t?ago(t):s.last===null?'Never':'\u2014'}</td>`};
+const V={
+scripts(){const q=F.q.toLowerCase(),list=S.scripts.filter((s)=>(!q||(s.name+' '+s.desc).toLowerCase().includes(q))&&(!F.folder||s.folder===F.folder)&&(!F.type||s.type===F.type)).sort((a,b)=>a.name.localeCompare(b.name)),folders=[...new Set(S.scripts.map((s)=>s.folder))].filter(Boolean).sort();
+  return top(S.may.edit?btn('upload','Upload')+btn('new','New script','primary'):'')+`<div class="stbar">${inp('q',F.q,'type="search" placeholder="Search scripts" aria-label="Search scripts"')}${folders.length?sel('folder',[['','All folders'],...folders],F.folder,'aria-label="Folder"'):''}${sel('type',[['','All types'],...Object.entries(TYPE)],F.type,'aria-label="Type"')}${S.may.edit?picked('delscripts'):''}<span class="gap"></span><span class="mut">${pl(list.length,'script')}</span>${pager(list.length)}</div>`+
+  table([...(S.may.edit?[pkAll(list)]:[]),'Script','Runs on',...(folders.length?['Folder']:[]),'Last run','Result',''],paged(list).map((s)=>{const r=S.runs.find((x)=>x.script===s.id);return`<tr data-a="script" data-id="${s.id}">${S.may.edit?pk(s.id,s.name):''}<td><button type="button" class="lnk name" data-a="script" data-id="${s.id}">${e(s.name)}</button>${s.desc?`<small class="desc mut" title="${e(s.desc)}">${e(s.desc)}</small>`:''}</td><td>${runsOn(s)}<small class="mut">${TYPE[s.type]}</small></td>${folders.length?`<td>${e(s.folder)||'\u2014'}</td>`:''}${lastCell(s,r)}<td>${r?`<button type="button" class="lnk" data-a="run" data-id="${r.id}">${mix(r.c)}<small class="mut">${words(r.c)}</small></button>`:'\u2014'}</td><td>${S.may.run?btn('start','Run','primary',`data-id="${s.id}"`):''}</td></tr>`}),S.scripts.length?'No scripts match.':'No scripts yet. Select New script or Upload to add one.')},
+activity(){const q=F.aq.toLowerCase(),busy=(r)=>r.c.go+r.c.wa>0,list=S.runs.filter((r)=>(!q||(r.name+' '+r.by+' '+(r.sched||'')).toLowerCase().includes(q))&&(!F.ast||(F.ast==='busy'?busy(r):r.c.no>0)));
+  return top(csv())+`<div class="cards">${card('ast','','All runs',S.runs.length,F.ast==='')}${card('ast','busy','In progress',S.runs.filter(busy).length,F.ast==='busy')}${card('ast','no','With failures',S.runs.filter((r)=>r.c.no).length,F.ast==='no')}</div><div class="stbar">${inp('aq',F.aq,'type="search" placeholder="Search script or user" aria-label="Search activity"')}${S.may.variables?picked('delruns'):''}<span class="gap"></span><span class="mut">Results are kept for ${S.settings.keep} days</span>${pager(list.length)}</div>`+
+  table([...(S.may.variables?[pkAll(list)]:[]),'Script','Started','Started by','Devices','Result'],paged(list).map((r)=>`<tr data-a="run" data-id="${r.id}">${S.may.variables?pk(r.id,r.name):''}<td><button type="button" class="lnk name" data-a="run" data-id="${r.id}">${e(r.name)}</button></td><td title="${when(r.at)}">${ago(r.at)}</td><td>${e(r.by)}${r.sched?`<small class="mut">${r.sched==='Schedule'?'':'Schedule: '}${e(r.sched)}</small>`:''}</td><td>${total(r.c)}</td><td>${mix(r.c)}<small class="mut">${words(r.c)}</small></td></tr>`),S.runs.length?'No runs match.':'No scripts have run yet.')},
+schedules(){return top(S.may.run?btn('newsched','New schedule','primary'):'')+table(['Schedule','Script','Devices','Repeats','Next run','Last result',''],S.schedules.map((x)=>{const r=S.runs.find((y)=>y.id===x.last),id=`data-id="${x.id}"`,s=sc(x.script);return`<tr><td><b>${e(x.name)}</b>${x.paused?' <span class="badge text-bg-secondary">Paused</span>':''}${x.problem?`<small title="${e(x.problem)}" class="desc">\u26A0 ${e(x.problem)}</small>`:''}</td><td>${e(s?s.name:'')}</td><td>${e(x.target)}<small class="mut">${pl(x.count,'device')} now</small></td><td>${repeats(x)}</td><td>${x.paused?'\u2014':x.next?when(x.next):'Finished'}</td><td>${r?`<button type="button" class="lnk" data-a="run" data-id="${r.id}">${words(r.c)}</button>`:'\u2014'}</td><td>${S.may.run&&x.manage?`<div class="acts line">${btn('schedrun','Run now','secondary',id)}${x.next||x.paused?btn('schedpause',x.paused?'Resume':'Pause','secondary',id):''}${btn('schededit','Edit','secondary',id)}${btn('scheddel','Delete','danger',id)}</div>`:''}</td></tr>`}),'No schedules. Select New schedule to add one.')+'<p class="mut" style="margin-top:14px">Schedules for a device group or tag include devices that are added later.</p>'},
+settings(){const s=S.settings,limits=LIMITS.some(([v])=>v===s.timeLimit)?LIMITS:[...LIMITS,[s.timeLimit,mins(s.timeLimit)]];const scope=(v)=>v.scope==='global'?'All devices':v.scope==='mesh'?'Device group: '+(mesh(v.target).name||'Deleted group'):v.scope==='script'?'Script: '+((sc(v.target)||{}).name||'Deleted script'):'Device: '+((node(v.target)||{}).name||'Deleted device');
+  return top()+`<div class="two"><div class="box"><h2>Defaults</h2>${fld('Time limit for a script',sel('slimit',limits,s.timeLimit))}${fld('Offline devices',sel('swait',WAIT,s.wait))}${fld('Keep results for',sel('skeep',[['30','30 days'],['90','90 days'],['180','180 days'],['365','1 year']],s.keep))}<div class="acts">${btn('clear','Clear activity','danger')}</div><h2 style="margin-top:18px">Email</h2>${s.mailReady?'<p class="mut">Sent by the mail server that is set up in MeshCentral.</p>':'<p class="warnbox">MeshCentral has no mail server. Add one to its <code>config.json</code> to use email here.</p>'}${fld('Send an email when a run ends',sel('smail',MAIL,s.mail))}${fld('Send to',inp('smailto',s.mailTo,'placeholder="Separate several addresses with commas"'))}<div class="acts">${btn('saveset','Save settings','primary')}${s.mailReady&&s.mailTo?btn('testmail','Send test email'):''}</div></div>
+  <div class="box"><div class="head"><h2 style="margin:0">Variables</h2>${btn('var','Add variable')}</div><p class="mut">Values that scripts can use by name, for example <code>#SITE#</code>. If a variable is set more than once, the most specific one applies: device, then device group, then script, then all devices.</p>${table(['Name','Applies to','Value',''],S.variables.slice().sort((a,b)=>a.name.localeCompare(b.name)).map((v)=>`<tr><td><code>#${e(v.name)}#</code></td><td>${e(scope(v))}</td><td><span class="desc" title="${e(v.value)}">${e(v.value)}</span></td><td><div class="acts line">${btn('var','Edit','secondary',`data-id="${v.id}"`)}${btn('vardel','Delete','danger',`data-id="${v.id}"`)}</div></td></tr>`),'No variables.')}</div></div>`},
+script(){const s=E,all=names(s.code),vals=all.filter((n)=>s.values[n]||!inSettings(n)),known=all.filter((n)=>!vals.includes(n)),ro=S.may.edit?'':'disabled',folders=[...new Set(S.scripts.map((x)=>x.folder))].filter(Boolean);
+  return top()+head(s.id?e(s.saved):'New script','',btn('back','\u2190 All scripts')+(s.id?btn('get','Download','secondary',`data-id="dl=${encodeURIComponent(s.id)}"`)+(S.may.edit?btn('dup','Duplicate')+btn('del','Delete','danger'):'')+(S.may.run?btn('start','Run','primary',`data-id="${s.id}"`):''):'')+(S.may.edit?btn('save','Save','success','id="save"'+(s.dirty?'':' disabled')):''))+
+  `<div class="two"><div class="box"><h2>Details</h2>${fld('Name',inp('ename',s.name,ro))}${fld('Description',inp('edesc',s.desc,'placeholder="What does this script do?" '+ro))}${fld('Folder (optional)',inp('efolder',s.folder,'list="folders" '+ro))}<datalist id="folders">${opt(folders)}</datalist><div class="row2">${fld('Type',sel('etype',Object.entries(TYPE),s.type,ro))}${fld('Time limit (minutes)',inp('elimit',s.limit?Math.round(s.limit/60):'',`type="number" min="1" max="1440" placeholder="${Math.round(S.settings.timeLimit/60)}" ${ro}`))}</div>${s.type==='ps1'?chk('eunix',s.unix,'Also runs on macOS and Linux (needs PowerShell 7)',ro):''}${chk('erestarts',s.restarts,'This script restarts the computer',ro)}${s.restarts?'<p class="mut">Offline devices are skipped unless you choose otherwise, so nobody gets a late restart.</p>':''}
+  <h3>Values to ask for</h3>${vals.length?vals.map((n)=>{const v=s.values[n]||{label:n,kind:'Text',def:'',list:''};return`<div class="ask"><code>#${n}#</code><div class="row2">${fld('Question',inp('vl-'+n,v.label,ro))}${fld('Kind',sel('vk-'+n,['Text','Number','List','Password'],v.kind,ro))}</div>${v.kind==='List'?fld('Choices, separated by commas',inp('vs-'+n,v.list||'',ro)):''}${v.kind==='Password'?'':fld('Default',inp('vd-'+n,v.def,ro))}</div>`}).join(''):'<p class="mut">Write <code>#NAME#</code> in capital letters in the script to ask for a value each time it runs.</p>'}${known.length?`<p class="mut">Filled in from Settings: ${known.map((n)=>`<code>#${n}#</code>`).join(', ')}</p>`:''}</div>
+  <div><h2>Script</h2><textarea id="ecode" class="code form-control" spellcheck="false" aria-label="Script" ${S.may.edit?'':'readonly'}>${e(s.code)}</textarea>${s.versions.length>1?`<h2 style="margin-top:18px">Versions</h2>${table(['Version','Saved','By','Note',''],s.versions.map((v,i)=>`<tr><td>${v.n}${i?'':' (current)'}</td><td>${when(v.at)}</td><td>${e(v.by)||'\u2014'}</td><td>${e(v.note)}</td><td><div class="acts line">${btn('version','View','secondary',`data-id="${v.id}"`)}${i&&S.may.edit?btn('restore','Restore','secondary',`data-id="${v.id}"`):''}</div></td></tr>`),'')}`:''}</div></div>`},
+run(){if(!R)return top()+'<p class="mut">Loading\u2026</p>';const r=R.run,c={ok:0,no:0,go:0,wa:0,other:0},f=F.rf;R.jobs.forEach((j)=>c[j.status==='ok'?'ok':BAD.includes(j.status)?'no':j.status==='running'?'go':j.status==='waiting'?'wa':'other']++);
+  const busy=c.go+c.wa,list=R.jobs.filter((j)=>!f||(f==='ok'?j.status==='ok':f==='no'?BAD.includes(j.status):['running','waiting'].includes(j.status))),s=sc(r.script),vals=Object.entries(r.vals||{});
+  return top()+head(e(r.name),`Started ${when(r.at)} by ${e(r.by)}${r.sched?` (${r.sched==='Schedule'?'schedule':'schedule: '+e(r.sched)})`:''}. Time limit: ${mins(r.limit)}.${r.target?' '+e(r.target)+'.':''}${vals.length?' '+vals.map(([k,v])=>`<code>#${e(k)}#</code> = ${e(v)}`).join(', '):''}`,btn('back2','\u2190 All activity')+csv(r.id)+(S.may.run?(busy?btn('cancel','Cancel run','danger'):'')+(c.no&&s?btn('retry',`Retry failed (${c.no})`,'primary'):'')+(!busy&&s?btn('again','Run again'):''):'')+(!busy&&S.may.variables?btn('delrun','Delete','danger'):''))+
+  `<div class="cards">${card('rf','','Devices',R.jobs.length,f==='')}${card('rf','ok','Succeeded',c.ok,f==='ok')}${card('rf','no','Failed',c.no,f==='no')}${card('rf','go','Running or waiting',busy,f==='go')}</div>${list.length>PAGE?`<div class="stbar"><span class="gap"></span>${pager(list.length)}</div>`:''}`+
+  table(['Device','Status','Exit code','Duration','Output'],paged(list).map((j)=>{const n=node(j.node),off=j.status==='running'&&!online(n);return`<tr ${j.id?`data-a="out" data-id="${j.id}"`:''}><td><b>${e(j.name)}</b><small class="mut">${e(n?mesh(n.meshid).name:'')}</small></td><td>${badge(j.status)}</td><td>${j.code??'\u2014'}</td><td>${secs(j.end&&j.start?j.end-j.start:j.status==='running'?now()-j.start:null)}</td><td>${j.first&&!j.id?`<span class="mut">${e(j.first)}</span>`:j.first?`<button type="button" class="lnk out" data-a="out" data-id="${j.id}">${e(j.first)}</button>`:`<span class="mut">${j.status==='waiting'?'Starts when the device is online':off?'The device is offline. The result comes when it reconnects.':'\u2014'}</span>`}</td></tr>`}),'No devices with this status.')},
+device(){if(!D)return'<p class="mut">Loading\u2026</p>';return`<div class="top"><h2 style="margin:0">Scripts on this device</h2><div class="acts">${S.may.run?btn('devrun','Run a script','primary'):''}</div></div>${D.jobs.length>PAGE?`<div class="stbar"><span class="gap"></span>${pager(D.jobs.length)}</div>`:''}`+table(['Script','Started','Started by','Status','Exit code','Output'],paged(D.jobs).map((j)=>`<tr data-a="out" data-id="${j.id}"><td><button type="button" class="lnk name" data-a="out" data-id="${j.id}">${e(j.script)}</button></td><td title="${when(j.at)}">${ago(j.at)}</td><td>${e(j.by)}</td><td>${badge(j.status)}</td><td>${j.code??'\u2014'}</td><td><span class="out">${e(j.first)||'\u2014'}</span></td></tr>`),'No scripts have run on this device.')}
+};
+function draw(){if(!S)return;if(view==='settings'&&(!S.may.variables||dirtySet))if(dirtySet)return;else view='scripts';const a=document.activeElement,id=a&&a.id,typing=id&&$('main').contains(a),p=typing&&/^(text|search|textarea)$/.test(a.type)?a.selectionStart:null,y=document.body.scrollTop,code=$('ecode'),cy=code?code.scrollTop:0;
+  $('main').innerHTML=V[view]();document.body.scrollTop=y;if($('ecode'))$('ecode').scrollTop=cy;if(typing&&$(id)){$(id).focus({preventScroll:true});if(p!=null)try{$(id).setSelectionRange(p,p)}catch(x){}}}
+let dirtySet=false;
+
+// ---------- Dialogs ----------
+function dialog(t,body,foot,cls){const d=$('stDialog');d.className='stdlg '+(UI==='modern'?'bg-body ':'')+(cls||'narrow');d.innerHTML=`<div class="dh"><span>${t}</span><button type="button" class="${UI==='modern'?'btn-close':'btn'}" data-a="close" aria-label="Close">${UI==='modern'?'':'\u2715'}</button></div>${body}<div class="df">${foot}</div>`;if(!d.open)d.showModal()}
+function close(){W=null;const d=$('stDialog');document.body.appendChild($('toast'));if(d.open)d.close()}
+const confirmed=(t,text,label,fn,c='danger')=>{confirmed.fn=fn;dialog(t,`<div class="db">${text}</div>`,btn('close','Cancel')+btn('yes',label,c))};
+function leave(fn){if(view==='script'&&E&&E.dirty)confirmed('Unsaved changes','Leave without saving your changes?','Leave',()=>{E=null;fn()});else fn()}
+function show(v,id){view=v;page=0;P.clear();dirtySet=false;if(v==='run'){open=id;R=null;F.rf=''}else E=v==='script'?E:null;draw();refresh();document.body.scrollTop=0}
+
+// ---------- Run dialog ----------
+const local=(t)=>{const d=new Date(t*1000);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16)};
+const chosen=()=>{const s=sc(W.s);if(!s)return[];if(W.fixed)return nodes().filter((n)=>n._id===W.fixed);return nodes().filter((n)=>W.mode==='devices'?W.picks.includes(n._id):fits(n,s)&&(W.mode==='groups'?W.picks.includes(n.meshid):(n.tags||[]).some((t)=>W.picks.includes(t))))};
+function start(id,o={}){const s=sc(id),set=S.settings;W={s:id,step:0,mode:'devices',picks:[],q:'',on:false,vals:Object.fromEntries(s?s.ask.map((a)=>[a.name,a.def||'']):[]),when:'now',at:local(now()+3600),n:1,unit:'weekly',days:[0],time:'22:00',end:'',wait:s&&s.restarts?'0':String(set.wait),limit:Math.round((s&&s.limit||set.timeLimit)/60),mail:set.mail,save:'all',name:'',...o};wiz()}
+const steps=()=>[...(W.choose?['Script']:[]),...(W.fixed?[]:['Devices']),...(W.s&&Object.keys(W.vals).length?['Values']:[]),'When','Review'];
+// The first time that fits the chosen repeat.
+function firstAt(){if(W.when==='later')return Math.floor(new Date(W.at)/1000);if(W.keep&&W.keep.key===planKey())return W.keep.startAt;const d=new Date();if(W.unit==='minutes'||W.unit==='hourly')return now()+W.n*(W.unit==='hourly'?3600:60);const[h,m]=(W.time||'0:0').split(':');d.setHours(+h,+m,0,0);while(d<=new Date()||(W.unit==='weekly'&&!W.days.includes(d.getDay())))d.setDate(d.getDate()+1);return Math.floor(d/1000)}
+const planKey=()=>[W.n,W.unit,W.unit==='weekly'?W.days.slice().sort():'',/ly$/.test(W.unit)&&W.unit!=='hourly'?W.time:''].join('|');
+const plan=()=>({recur:W.when==='later'?'once':W.unit,interval:Number(W.n)||1,days:W.unit==='weekly'?W.days:[],startAt:firstAt(),endAt:W.when==='repeat'&&W.end?Math.floor(new Date(W.end+'T23:59:59')/1000):null});
+function wiz(){const st=steps(),k=st[W.step],s=sc(W.s);let b='';
+  if(k==='Script')b=`<div class="list" style="max-height:380px">${S.scripts.filter((x)=>!W.fixed||fits(node(W.fixed),x)).sort((x,y)=>x.name.localeCompare(y.name)).map((x)=>`<label><input type="radio" name="ws" class="form-check-input" data-w="s" value="${x.id}" ${W.s===x.id?'checked':''}><span><b>${e(x.name)}</b>${x.desc?`<br><span class="mut">${e(x.desc)}</span>`:''}</span><span class="mut">${TYPE[x.type]}</span></label>`).join('')||'<p class="list none">There are no scripts for this device.</p>'}</div>`;
+  if(k==='Devices'){const all=nodes().filter((n)=>fits(n,s)).sort((x,y)=>x.name.localeCompare(y.name,undefined,{numeric:true})),q=W.q.toLowerCase(),row=(v,t,n)=>`<label><input type="checkbox" class="form-check-input" data-w="pick" value="${e(v)}" ${W.picks.includes(v)?'checked':''}><span>${t}</span><span class="mut">${n}</span></label>`,vis=all.filter((n)=>(!q||(n.name+' '+(mesh(n.meshid).name||'')+' '+(n.tags||[]).join(' ')).toLowerCase().includes(q))&&(!W.on||online(n)));
+    const groups=W.mode==='tags'?[...new Set(all.flatMap((n)=>n.tags||[]))].sort().map((t)=>[t,t,all.filter((n)=>(n.tags||[]).includes(t)).length]):[...new Set(all.map((n)=>n.meshid))].map((m)=>[m,mesh(m).name||'Other devices',all.filter((n)=>n.meshid===m).length]).sort((x,y)=>x[1].localeCompare(y[1]));
+    b=`<div class="modes">${[['devices','Devices'],['groups','Device groups'],['tags','Tags']].map(([m,t])=>btn('wmode',t,W.mode===m?'primary':'secondary',`data-id="${m}" aria-pressed="${W.mode===m}"`)).join('')}</div>`+(W.mode==='devices'?`<div class="stbar">${inp('wq',W.q,'type="search" placeholder="Search devices" aria-label="Search devices"')}<label class="ck" style="margin:0"><input id="won" type="checkbox" class="form-check-input" ${W.on?'checked':''}>Online only</label><span class="gap"></span>${btn('wall',`Select all ${vis.length}`,'secondary',vis.length?'':'disabled')}${btn('wnone','Clear','secondary',W.picks.length?'':'disabled')}</div>`:'')+`<div class="list">${(W.mode==='devices'?vis.map((n)=>row(n._id,`<b>${e(n.name)}</b> <span class="mut">${e(mesh(n.meshid).name||'')}${(n.tags||[]).length?', '+e(n.tags.join(', ')):''}</span>`,online(n)?'Online':'Offline')):groups.map(([v,t,n])=>row(v,`<b>${e(t)}</b>`,pl(n,'device')))).join('')||`<p class="list none" style="border:0">${W.mode==='tags'?'No device has a tag. Tags are set on a device\u2019s own page in MeshCentral.':'No devices match.'}</p>`}</div><p style="margin:8px 0 0"><b>${pl(chosen().length,'device')} selected.</b> <span class="mut">Only ${runsOn(s)} devices are listed, because this is a ${TYPE[s.type]} script.</span></p>`}
+  if(k==='Values')b=s.ask.map((v)=>fld(e(v.label),v.kind==='List'?sel('wv-'+v.name,v.list.split(',').map((x)=>x.trim()),W.vals[v.name]):inp('wv-'+v.name,W.vals[v.name]??'',v.kind==='Number'?'type="number" step="any"':v.kind==='Password'?`type="password" autocomplete="new-password" ${W.edit?'placeholder="Not changed"':''}`:''))).join('');
+  if(k==='When')b=`${[['now','Now'],['later','Once, at a set time'],['repeat','On a repeating schedule']].filter(([v])=>!W.only||v!=='now').map(([v,t])=>`<label class="ck"><input type="radio" name="ww" class="form-check-input" data-w="when" value="${v}" ${W.when===v?'checked':''}>${t}</label>`).join('')}${W.when!=='now'?fld('Schedule name',inp('wname',W.name,`placeholder="${e(s.name)}"`)):''}${W.when==='later'?fld('Date and time',inp('wat',W.at,'type="datetime-local"')):''}${W.when==='repeat'?`<div class="row2">${fld('Every',`<span class="pair">${inp('wn',W.n,'type="number" min="1" max="999"')}${sel('wunit',UNITS,W.unit)}</span>`)}${W.unit==='daily'||W.unit==='weekly'?fld('Time',inp('wtime',W.time,'type="time"')):''}${W.unit==='weekly'?`<div class="days" style="grid-column:1/-1">${DAYS.map(([d,t])=>btn('wday',t,W.days.includes(d)?'primary':'secondary',`data-id="${d}" aria-pressed="${W.days.includes(d)}"`)).join('')}</div>`:''}${fld('Last day (optional)',inp('wend',W.end,'type="date"'))}</div>`:''}<h3>Options</h3><div class="row2">${fld('Offline devices',sel('wwait',WAIT.some(([v])=>v===W.wait)?WAIT:[...WAIT,[W.wait,`Wait up to ${W.wait} days`]],W.wait))}${fld('Time limit (minutes)',inp('wlimit',W.limit,'type="number" min="1" max="1440"'))}${fld('Save results',sel('wsave',SAVE,W.save))}${S.settings.mailReady&&S.settings.mailSet?fld('Send an email when it ends',sel('wmail',MAIL,W.mail)):''}</div>${S.settings.mailReady&&S.settings.mailSet?'':'<p class="mut">To get an email when a run ends, set an address in Settings.</p>'}`;
+  const got=chosen(),on=got.filter(online).length,off=got.length-on;
+  if(k==='Review')b=`<dl><dt>Script</dt><dd><b>${e(s.name)}</b></dd><dt>Devices</dt><dd>${pl(got.length,'device')}${W.mode!=='devices'&&!W.fixed?` (${W.mode==='tags'?'tag':'device group'}: ${e(W.picks.map((x)=>W.mode==='tags'?x:mesh(x).name).join(', '))})`:got.length<=3?` (${e(got.map((n)=>n.name).join(', '))})`:''}, ${on} online now</dd>${s.ask.map((v)=>`<dt>${e(v.label)}</dt><dd>${v.kind==='Password'?'\u2022\u2022\u2022\u2022\u2022\u2022':e(W.vals[v.name])}</dd>`).join('')}<dt>When</dt><dd>${W.when==='now'?'Now':W.when==='later'?when(firstAt()):repeats(plan())+'. First run: '+when(firstAt())}</dd><dt>Offline devices</dt><dd>${W.wait==='0'?'Skipped':'Wait up to '+pl(+W.wait,'day')}${off&&W.when==='now'?` (${off} now)`:''}${W.edit&&W.wait==='0'?'. Devices that still wait from earlier runs are canceled.':''}</dd><dt>Time limit</dt><dd>${mins(W.limit*60)}</dd><dt>Save results</dt><dd>${W.save==='failed'?'Only failures. Successful devices are listed without their output.':'All'}</dd><dt>Email</dt><dd>${MAIL.find((m)=>m[0]===W.mail)[1]}</dd></dl>${s.restarts?'<div class="warnbox">This script restarts the computer. Users can lose unsaved work.</div>':''}`;
+  const last=W.step===st.length-1,okay=k==='Script'?!!s:k==='Devices'?W.picks.length>0&&(got.length>0||(W.when!=='now'&&W.mode!=='devices')):true;
+  dialog(W.edit?'Edit schedule':s?`Run ${e(s.name)}`:'Run a script',`<ol class="steps">${st.map((x,i)=>`<li class="${i===W.step?'on':i<W.step?'was':''}">${x}</li>`).join('')}</ol><div class="db">${b}</div>`,btn('close','Cancel')+(W.step?btn('wback','Back'):'')+(last?btn('wgo',W.when==='now'?`Run on ${pl(got.length,'device')}`:W.edit?'Save schedule':'Create schedule','success',W.busy?'disabled':''):btn('wnext','Next','primary',okay?'':'disabled')),'wiz')}
+const redo=()=>{const a=document.activeElement,id=a&&a.id,pickAt=a&&a.dataset&&a.dataset.w==='pick'?a.value:null,l=document.querySelector('#stDialog .list'),y=l?l.scrollTop:0,p=a&&a.type==='search'?a.selectionStart:null;wiz();const n=document.querySelector('#stDialog .list');if(n)n.scrollTop=y;if(pickAt!=null){const x=[...document.querySelectorAll('[data-w=pick]')].find((c)=>c.value===pickAt);if(x)x.focus({preventScroll:true})}else if(id&&$(id)){$(id).focus();if(p!=null)$(id).setSelectionRange(p,p)}};
+
+// ---------- Actions ----------
+const upName=(n)=>{let name=n,i=2;while(S.scripts.some((s)=>s.name.toLowerCase()===name.toLowerCase()))name=n+' ('+i+++')';return name};
+const A={
+get:(i)=>{const a=document.createElement('a');a.href='pluginadmin.ashx?pin=scripttask&'+i;a.download='';document.body.appendChild(a);a.click();a.remove()},
+tab:(i)=>leave(()=>show(i)),pg:(i)=>{page+=+i;draw()},close,yes:()=>{const fn=confirmed.fn;close();fn()},
+script:(i)=>leave(async()=>{const s=await act('script',{id:i});if(!s)return;E={...s,saved:s.name};show('script')}),run:(i)=>leave(()=>show('run',i)),
+start:(i)=>{if(view==='script'&&E.dirty)return toast('Save the script first.',true);start(i)},
+new:()=>{E={id:null,name:'',folder:F.folder,type:'ps1',desc:'',code:'',limit:null,unix:false,restarts:false,values:{},versions:[]};show('script');$('ename').focus()},upload:()=>$('uploadInput').click(),back:()=>leave(()=>show('scripts')),back2:()=>show('activity'),ast:(i)=>{F.ast=i;page=0;P.clear();draw()},rf:(i)=>{F.rf=i;page=0;draw()},
+save:async()=>{const x=E,got=await act('saveScript',{id:x.id,name:x.name,desc:x.desc,folder:x.folder,type:x.type,code:x.code,limit:x.limit,unix:x.unix,restarts:x.restarts,values:x.values,note:x.note});if(!got)return;const s=await act('script',{id:got.id});if(s){E={...s,saved:s.name};show('script')}},
+dup:()=>{E={...E,id:null,name:upName(E.name+' (copy)'),versions:[],dirty:true};draw()},
+del:()=>{const id=E.id,n=S.schedules.filter((x)=>x.script===id).length;confirmed('Delete script',`Delete <b>${e(E.saved)}</b>${n?` and its ${pl(n,'schedule')}`:''}? Past results are kept.`,'Delete',async()=>{if(await act('deleteScripts',{ids:[id]})){E=null;show('scripts')}})},
+unpick:()=>{P.clear();draw()},
+delscripts:()=>{const ids=S.scripts.filter((s)=>P.has(s.id)).sort((a,b)=>a.name.localeCompare(b.name)).map((s)=>s.id),n=S.schedules.filter((x)=>ids.includes(x.script)).length;confirmed('Delete scripts',`Delete ${pl(ids.length,'script')}${n?` and ${n===1?'its schedule':'their '+n+' schedules'}`:''}?<ul>${ids.slice(0,10).map((i)=>`<li>${e(sc(i).name)}</li>`).join('')}${ids.length>10?`<li>and ${ids.length-10} more</li>`:''}</ul>Past results are kept.`,'Delete',async()=>{if(await act('deleteScripts',{ids})){P.clear();refresh()}})},
+delruns:()=>{const ids=S.runs.filter((r)=>P.has(r.id)).map((r)=>r.id);confirmed('Delete runs',`Delete ${pl(ids.length,'run')} and all results, for all users? Runs with waiting or running devices are kept.`,'Delete',async()=>{if(await act('deleteRuns',{ids})){P.clear();refresh()}})},
+delrun:()=>confirmed('Delete run',`Delete this run of <b>${e(R.run.name)}</b> and all its results, for all users?`,'Delete',async()=>{if(await act('deleteRuns',{ids:[open]}))show('activity')}),
+version:async(i)=>{const v=await act('version',{id:i});if(v)dialog(`Version ${v.n}`,`<div class="db"><pre class="code">${e(v.code)}</pre></div>`,btn('close','Close'),'wide')},
+restore:async(i)=>{const v=await act('version',{id:i});if(!v)return;E.code=v.code.replace(/\r\n/g,'\n');E.note='Restored version '+v.n;E.dirty=true;draw();toast(`Version ${v.n} loaded. Select Save to keep it.`)},
+out:async(i)=>{const j=await act('output',{id:i});if(!j)return;A.txt=[j.out,j.err,j.canceled].filter(Boolean).join('\n\n');const part=(t,x)=>x?`<h3>${t}</h3><pre class="code">${e(x)}</pre>`:'';dialog(e(j.name),`<div class="db"><p>${badge(j.status)} &nbsp; ${e(j.script)} &nbsp; Exit code: ${j.code??'none'} &nbsp; Duration: ${secs(j.end?j.end-j.start:null)}</p>${j.canceled?`<p>${e(j.canceled)}</p>`:''}${part(j.status==='skipped'?'Reason':'Error',j.err)}${part('Output',j.out)}${A.txt?'':'<p class="mut">No output yet.</p>'}</div>`,(A.txt?btn('copy','Copy'):'')+btn('close','Close','primary'),'wide')},
+copy:()=>{const done=()=>toast('Copied.'),t=document.createElement('textarea');if(navigator.clipboard)navigator.clipboard.writeText(A.txt).then(done,()=>toast('Select the text to copy it.',true));else{t.value=A.txt;$('stDialog').appendChild(t);t.select();document.execCommand('copy');t.remove();done()}},
+cancel:()=>confirmed('Cancel run','Stop waiting for offline devices, and stop the script on devices where it is running?','Cancel run',async()=>{if(await act('cancelRun',{id:open}))refresh()}),
+retry:async()=>{if(await act('retryRun',{id:open})){F.rf='';refresh()}},again:()=>start(R.run.script,{picks:R.jobs.map((j)=>j.node).filter((id)=>node(id)),vals:Object.fromEntries(sc(R.run.script).ask.map((a)=>[a.name,(R.run.vals||{})[a.name]??a.def??'']))}),
+devrun:()=>start(null,{choose:true,fixed:NODE}),newsched:()=>start(null,{choose:true,when:'repeat',only:true}),
+schedpause:async(i)=>{const x=S.schedules.find((y)=>y.id===i);if(await act('pauseSchedule',{id:i,paused:!x.paused}))refresh()},
+scheddel:(i)=>{const x=S.schedules.find((y)=>y.id===i);confirmed('Delete schedule',`Delete <b>${e(x.name)}</b>? Devices that still wait from earlier runs are canceled. Past results are kept.`,'Delete',async()=>{if(await act('deleteSchedule',{id:i}))refresh()})},
+schedrun:(i)=>{const x=S.schedules.find((y)=>y.id===i);confirmed('Run now',`Run <b>${e(sc(x.script).name)}</b> on ${pl(x.count,'device')} now?`,'Run now',async()=>{const got=await act('runSchedule',{id:i});if(got)show('run',got.id)},'success')},
+schededit:(i)=>{const x=S.schedules.find((y)=>y.id===i),s=sc(x.script);start(x.script,{edit:x.id,only:true,when:x.recur==='once'?'later':'repeat',mode:x.mode,picks:[...x.picks],vals:Object.fromEntries(s.ask.map((a)=>[a.name,x.vals[a.name]??(a.kind==='Password'?'':a.def)])),name:x.name,n:x.interval,unit:x.recur==='once'?'weekly':x.recur,days:x.days.length?x.days:[0],time:local(x.startAt).slice(11),at:local(Math.max(x.startAt,now()+300)),end:x.endAt?local(x.endAt).slice(0,10):'',wait:String(x.wait),limit:Math.round(x.limit/60),mail:x.mail,save:x.save});W.keep={key:planKey(),startAt:x.startAt}},
+clear:()=>confirmed('Clear activity','Delete all finished runs and their results, for all users? Scripts and schedules are kept. Runs with waiting or running devices are kept as well.','Clear activity',async()=>{if(await act('clearActivity'))refresh()}),
+saveset:async()=>{const got=await act('saveSettings',{timeLimit:$('slimit').value,wait:$('swait').value,keep:$('skeep').value,mail:$('smail').value,mailTo:$('smailto').value});if(got){dirtySet=false;refresh()}},testmail:()=>dirtySet?toast('Save the settings first.',true):act('testMail'),
+var:(i)=>{const v=S.variables.find((x)=>x.id===i)||{name:'',scope:'global',value:''};A.v=v;dialog(i?'Edit variable':'Add variable',`<div class="db">${fld('Name',inp('xname',v.name,'placeholder="SITE"'))}${fld('Applies to',sel('xscope',[['global','All devices'],['mesh','A device group'],['script','A script'],['node','A device']],v.scope))}<div id="xt"></div>${fld('Value',inp('xvalue',v.value))}<p class="mut">Do not keep passwords here. Use a value of the kind Password in the script instead.</p></div>`,btn('close','Cancel')+btn('varsave','Save','primary'));A.scope()},
+scope:()=>{const k=$('xscope').value,l=k==='mesh'?Object.values(parent.meshes||{}).filter((m)=>m.mtype===2).map((m)=>[m._id,m.name]):k==='script'?S.scripts.map((s)=>[s.id,s.name]):k==='node'?nodes().map((n)=>[n._id,n.name]):null;$('xt').innerHTML=l?fld({mesh:'Device group',script:'Script',node:'Device'}[k],sel('xtarget',l.sort((a,b)=>a[1].localeCompare(b[1])),A.v.target)):''},
+varsave:async()=>{if(await act('saveVariable',{id:A.v.id,name:$('xname').value.trim(),scope:$('xscope').value,target:$('xtarget')?$('xtarget').value:null,value:$('xvalue').value})){close();refresh()}},
+vardel:(i)=>confirmed('Delete variable',`Delete <code>#${e(S.variables.find((v)=>v.id===i).name)}#</code>? Scripts that use it will ask for the value instead.`,'Delete',async()=>{if(await act('deleteVariable',{id:i}))refresh()}),
+wmode:(m)=>{W.mode=m;W.picks=[];wiz()},wall:()=>{W.picks=[...new Set([...W.picks,...[...document.querySelectorAll('[data-w=pick]')].map((x)=>x.value)])];redo()},wnone:()=>{W.picks=[];redo()},wday:(d)=>{d=+d;if(W.days.includes(d)){if(W.days.length>1)W.days=W.days.filter((x)=>x!==d)}else W.days=[...W.days,d];redo()},wback:()=>{W.step--;wiz()},
+wnext:()=>{const k=steps()[W.step],s=sc(W.s);if(k==='Values'){s.ask.forEach((a)=>{if(a.kind==='List')W.vals[a.name]=$('wv-'+a.name).value});const miss=s.ask.find((a)=>!String(W.vals[a.name]??'').trim()&&!(W.edit&&a.kind==='Password'));if(miss)return toast(`Enter a value for "${miss.label}".`,true)}
+  if(k==='When'){if(!(W.limit>=1&&W.limit<=1440))return toast('The time limit can be 1 to 1440 minutes.',true);if(W.when==='repeat'&&!(W.n>=1))return toast('Enter how often it repeats.',true);if(W.when!=='now'){const f=firstAt();if(!f||(W.when==='later'&&f<=now()))return toast('Choose a time in the future.',true);const x=plan();if(x.endAt&&x.endAt<=now())return toast('The last day is in the past.',true)}}W.step++;wiz()},
+wgo:async()=>{const w=W,s=sc(w.s);w.busy=true;wiz();const vals={...w.vals};if(w.edit)s.ask.forEach((a)=>{if(a.kind==='Password'&&!vals[a.name])delete vals[a.name]});
+  const base={script:w.s,mode:w.fixed?'devices':w.mode,picks:w.fixed?[w.fixed]:w.picks,vals,wait:+w.wait,timeLimit:w.limit*60,mail:w.mail,save:w.save},got=await act(w.when==='now'?'start':'saveSchedule',w.when==='now'?base:{...base,...plan(),id:w.edit,name:w.name,zone:Intl.DateTimeFormat().resolvedOptions().timeZone});
+  if(W!==w)return;w.busy=false;if(!got)return wiz();close();if(NODE)return refresh();if(w.when==='now')show('run',got.id);else show('schedules')}
+};
+document.addEventListener('click',(ev)=>{const b=ev.target.closest('[data-a]');if(!b||b.disabled||ev.target.closest('.pk'))return;ev.preventDefault();A[b.dataset.a](b.dataset.id)});
+document.addEventListener('input',(ev)=>{const t=ev.target,i=t.id,v=t.type==='checkbox'?t.checked:t.value;
+  if(['q','folder','type','aq'].includes(i)){F[i]=v;page=0;P.clear();draw()}
+  else if(i==='pk-all'){P=new Set(v?shownIds:[]);draw()}else if(t.dataset.p){if(v)P.add(t.dataset.p);else P.delete(t.dataset.p);draw()}
+  else if(/^s(limit|wait|keep|mail|mailto)$/.test(i))dirtySet=true;
+  else if(i==='xscope')A.scope();
+  else if(E&&view==='script'&&/^e(name|desc|folder|type|limit|unix|restarts|code)$/.test(i)){const had=names(E.code).join();E[i.slice(1)]=i==='elimit'?(v?v*60:null):v;E.dirty=true;$('save').disabled=false;if(i==='etype'||i==='erestarts'||(i==='ecode'&&names(v).join()!==had))draw()}
+  else if(E&&view==='script'&&/^v[lksd]-/.test(i)){const n=i.slice(3);E.values[n]=E.values[n]||{label:n,kind:'Text',def:'',list:''};E.values[n][{l:'label',k:'kind',s:'list',d:'def'}[i[1]]]=v;E.dirty=true;$('save').disabled=false;if(i[1]==='k')draw()}
+  else if(W&&t.dataset.w){if(t.dataset.w==='pick'){W.picks=t.checked?[...W.picks,t.value]:W.picks.filter((y)=>y!==t.value);redo()}else if(t.dataset.w==='s'){const k=W;start(t.value,{choose:k.choose,fixed:k.fixed,when:k.when,only:k.only})}else{W.when=t.value;redo()}}
+  else if(W&&i==='wq'){W.q=v;redo()}else if(W&&i==='won'){W.on=v;redo()}else if(W&&i.startsWith('wv-'))W.vals[i.slice(3)]=v;else if(W&&i[0]==='w'){W[i.slice(1)]=i==='wn'||i==='wlimit'?Number(v):v;if(i==='wunit')redo()}});
+$('stDialog').addEventListener('close',()=>{W=null;document.body.appendChild($('toast'))});
+$('uploadInput').addEventListener('change',async function(){const files=[...this.files];this.value='';let last=null;for(const f of files){const x=f.name.split('.').pop().toLowerCase(),type={ps1:'ps1',bat:'bat',cmd:'bat',sh:'bash',bash:'bash'}[x];if(!type){toast(f.name+': only .ps1, .bat, .cmd, .sh and .bash files can be uploaded.',true);continue}const got=await act('saveScript',{name:upName(f.name.replace(/\.[^.]+$/,'')),folder:F.folder,type,code:(await f.text()).replace(/^\ufeff/,''),values:{},note:'Uploaded'});if(got)last=got.id}if(last&&files.length===1)A.script(last);else if(last)refresh()});
+watchTheme();refresh();setInterval(()=>{if(!document.hidden)refresh()},60000);setInterval(()=>{if(view==='run'&&R&&!$('stDialog').open&&R.jobs.some((j)=>j.status==='running'))draw()},5000);
+})();
+</script></body></html>
