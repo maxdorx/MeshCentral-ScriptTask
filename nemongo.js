@@ -65,6 +65,12 @@ class NEMongo {
         });
     }
     
+    insertMany(list) {
+        return new Promise((resolve, reject) => {
+            this.nedb.insert(list, function(err, docs) { if (err) return reject(err); docs.forEach(function(doc, i) { list[i]._id = doc._id; }); resolve({ insertedCount: docs.length }); });
+        });
+    }
+    
     deleteOne(filter, options) {
         var self = this;
         self._find = filter;

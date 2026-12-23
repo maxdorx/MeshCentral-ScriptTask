@@ -30,7 +30,7 @@ $rootFiles = @(
     "config.json", "scripttask.js", "db.js", "nemongo.js",
     "readme.md", "changelog.md", "LICENSE"
 )
-$sourceDirs = @("views", "modules_meshcore", "includes")
+$sourceDirs = @("views", "modules_meshcore", "lib")
 
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem

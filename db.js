@@ -10,7 +10,9 @@ var Datastore = null;
 var formatId = null;
 
 module.exports.CreateDB = function(meshserver) {
-    var obj = {};
+    var obj = {}, setReady;
+    // Resolved when the database can be used.
+    obj.ready = new Promise(function(resolve) { setReady = resolve; });
     var NEMongo = require(__dirname + '/nemongo.js');
     module.paths.push(require('path').join(meshserver.parentpath, 'node_modules')); // we need to push the node_modules folder for nedb
     obj.dbVersion = 1;
@@ -26,320 +28,143 @@ module.exports.CreateDB = function(meshserver) {
             return { $and: [ query, obj.domainFilter(domain) ] };
         };
 
-        function referenceIds(ids) {
-            return ids.concat(ids.filter(function(id) { return typeof id !== 'string'; }).map(String));
-        }
-
         obj.updateDBVersion = function(new_version) {
           return obj.scriptFile.updateOne({type: "db_version"}, { $set: {version: new_version} }, {upsert: true});
         };
         
         obj.getDBVersion = function() {
-            return new Promise(function(resolve, reject) {
-                obj.scriptFile.find( { type: "db_version" } ).project( { _id: 0, version: 1 } ).toArray(function(err, vers){
-                    if (vers.length == 0) resolve(1);
-                    else resolve(vers[0]['version']);
-                });
-            });
+            return obj.scriptFile.find({ type: 'db_version' }).toArray().then(function(found) { return found.length ? found[0].version : 1; });
         };
 
-        obj.addScript = function(name, content, path, filetype, domain) {
-            if (path == null) path = "Shared"
-            if (filetype == 'bash') content = content.split('\r\n').join('\n').split('\r').join('\n');
-            var sObj = { 
-                type: 'script',
-                path: path,
-                name: name,
-                content: content,
-                contentHash: require('crypto').createHash('sha384').update(content).digest('hex'),
-                filetype: filetype,
-                domain: domain || ''
-            };
-            return obj.scriptFile.insertOne(sObj);
+        obj.hash = function(content) { return require('crypto').createHash('sha384').update(content).digest('hex'); };
+        obj.one = function(id, type, domain) {
+            try { id = formatId(String(id)); } catch (e) { return Promise.resolve(null); }
+            return obj.scriptFile.find(obj.withDomain({ _id: id, type: type }, domain)).toArray().then(function(found) { return found[0] || null; });
         };
-        
-        obj.addFolder = function(name, path, domain) {
-            var sObj = {
-                type: 'folder',
-                path: path,
-                name: name,
-                domain: domain || ''
-            };
-            return obj.scriptFile.insertOne(sObj);
+        obj.all = function(type, domain, fields) {
+            var query = obj.scriptFile.find(obj.withDomain({ type: type }, domain));
+            return (fields ? query.project(fields) : query).toArray();
         };
-        
-        obj.getScriptTree = function(domain) {
-            return obj.scriptFile.find(
-                obj.withDomain({ type:
-                    { $in: [ 'script', 'folder' ] }
-                }, domain)
-            ).sort(
-                { path: 1, type: 1, name: 1 }
-            ).project(
-                { name: 1, path: 1, type: 1, filetype: 1 }
-            ).toArray();
-        };
-        
+        obj.add = function(record) { return obj.scriptFile.insertOne(record).then(function(added) { return added.insertedId; }); };
         obj.update = function(id, args) {
-            id = formatId(id);
-            if (args.type == 'script' && args.content !== null) { 
-                if (args.filetype == 'bash') {
-                    args.content = args.content.split('\r\n').join('\n').split('\r').join('\n');
-                }
-                args.contentHash = require('crypto').createHash('sha384').update(args.content).digest('hex');
-            }
-            return obj.scriptFile.updateOne( { _id: id }, { $set: args } );
+            return obj.scriptFile.updateOne({ _id: formatId(id) }, { $set: args }).then(function(update) { noteState(id, args); return update; });
         };
-        obj.delete = function(id) {
-            id = formatId(id);
-            return obj.scriptFile.deleteOne( { _id: id } );
-        };
-        obj.deleteByPath = function(path, domain) {
-          var query = { path: path, type: { $in: ['script', 'folder'] } };
-          return obj.scriptFile.deleteMany(domain == null ? query : obj.withDomain(query, domain));
-        };
-        obj.deleteSchedulesForScript = function(id, domain) {
-            id = formatId(id);
-            var query = { type: 'jobSchedule', scriptId: id };
-            return obj.scriptFile.deleteMany(domain == null ? query : obj.withDomain(query, domain));
-        };
-        obj.deletePendingJobsForScript = function(id, domain) {
-            id = formatId(id);
-            var query = { type: 'job', scriptId: id, completeTime: null };
-            return obj.scriptFile.deleteMany(domain == null ? query : obj.withDomain(query, domain));
-        };
-        obj.getByPath = function(path, domain) {
-          var query = { type: { $in: [ 'script', 'folder' ] }, path: path };
-          return obj.scriptFile.find(domain == null ? query : obj.withDomain(query, domain)).toArray();
-        };
+        obj.delete = function(id) { return obj.scriptFile.deleteOne({ _id: formatId(id) }); };
         obj.get = function(id) {
-            if (id == null || id == 'null') return new Promise(function(resolve, reject) { resolve([]); });
-            id = formatId(id);
-            return obj.scriptFile.find( { _id: id } ).toArray();
-        };
-        obj.getForDomain = function(id, domain) {
             if (id == null || id == 'null') return Promise.resolve([]);
-            id = formatId(id);
-            return obj.scriptFile.find(obj.withDomain({ _id: id }, domain)).toArray();
+            try { id = formatId(id); } catch (e) { return Promise.resolve([]); }
+            return obj.scriptFile.find({ _id: id }).toArray();
         };
-        obj.addJob = function(passedObj) {
-          var nowTime = Math.floor(new Date() / 1000);
-          var defaultObj = { 
-              type: 'job',
-              queueTime: nowTime,
-              dontQueueUntil: nowTime,
-              dispatchTime: null,
-              completeTime: null,
-              node: null,
-              scriptId: null,
-              scriptName: null, // in case the original reference is deleted in the future
-              replaceVars: null,
-              returnVal: null,
-              errorVal: null,
-              returnAct: null,
-              runBy: null,
-              jobSchedule: null
-          };
-          var jObj = {...defaultObj, ...passedObj};
-          
-          if (jObj.node == null || jObj.scriptId == null) { console.log('PLUGIN: SciptTask: Could not add job'); return false; }
-          
-          return obj.scriptFile.insertOne(jObj);
+        // Versions and runs refer to scripts by the text of the script's id.
+        obj.getVersions = function(scriptId, domain) {
+            return obj.scriptFile.find(obj.withDomain({ type: 'scriptVersion', scriptId: String(scriptId) }, domain)).sort({ n: -1 }).project({ n: 1, at: 1, by: 1, note: 1 }).toArray();
         };
-        obj.addJobSchedule = function(schedObj) {
-            schedObj.type = 'jobSchedule';
-            if (schedObj.node == null || schedObj.scriptId == null) { console.log('PLUGIN: SciptTask: Could not add job schedule'); return false; }
-            return obj.scriptFile.insertOne(schedObj);
+        obj.deleteScript = async function(script, domain) {
+            var id = String(script._id);
+            await obj.scriptFile.deleteMany(obj.withDomain({ type: { $in: ['schedule', 'scriptVersion'] }, scriptId: id }, domain));
+            return obj.delete(script._id);
         };
-        obj.removeJobSchedule = function (id) {
-            return obj.delete(id);
+        obj.renameScript = async function(script, name) {
+            await obj.scriptFile.updateMany({ type: 'job', scriptId: script._id }, { $set: { scriptName: name } });
+            return obj.scriptFile.updateMany({ type: 'run', scriptId: String(script._id) }, { $set: { scriptName: name } });
         };
-        obj.getSchedulesDueForJob = function(scheduleId) {
-            var nowTime = Math.floor(new Date() / 1000);
-            var scheduleIdLimiter = {};
-            if (scheduleId != null) {
-                scheduleIdLimiter._id = formatId(scheduleId);
-            }
-            return obj.scriptFile.find( { 
-                type: 'jobSchedule',
-                paused: { $ne: true },
-                // startAt: { $gte: nowTime },
-                $and: [
-                    { $or: [ { endAt: null }, { endAt: { $gte: nowTime } } ] },
-                    { $or: [ { nextRun: null }, { recur: { $ne: 'once' }, nextRun: { $lte: (nowTime + 60) } } ] }
-                ],
-                ...scheduleIdLimiter
-            }).toArray();
+        obj.getRuns = function(domain, limit) {
+            return obj.scriptFile.find(obj.withDomain({ type: 'run' }, domain)).sort({ at: -1 }).limit(limit).project({ vals: 0 }).toArray();
         };
-        obj.deletePendingJobsForNode = function(node) {
-            return obj.scriptFile.deleteMany({ 
-                type: 'job', 
-                node: node,
-                completeTime: null,
+        // Device and status of every job, kept in memory: the page shows the counts of
+        // hundreds of runs, and reading all their jobs each time would be slow. It is
+        // read again after 10 minutes, for servers that share one database.
+        var states = null, loading = null, loadedAt = 0;
+        function addState(to, job) {
+            if (job.replaced === true || job.runId == null) return;
+            var entry = { id: String(job._id), runId: String(job.runId), node: job.node, status: job.status || null, dispatchTime: job.dispatchTime || null };
+            to.jobs.set(entry.id, entry);
+            if (!to.runs.has(entry.runId)) to.runs.set(entry.runId, new Map());
+            to.runs.get(entry.runId).set(entry.id, entry);
+        }
+        // Repeats a change in memory, also when the list is being read at that moment.
+        function change(work) { if (loading) loading.then(function() { if (states) work(states); }, function() {}); else if (states) work(states); }
+        function noteState(id, args) {
+            if (args.status === undefined && args.dispatchTime === undefined && args.replaced === undefined) return;
+            change(function(all) {
+                var entry = all.jobs.get(String(id));
+                if (!entry) return;
+                if (args.status !== undefined) entry.status = args.status;
+                if (args.dispatchTime !== undefined) entry.dispatchTime = args.dispatchTime;
+                if (args.replaced === true) { all.jobs.delete(entry.id); all.runs.get(entry.runId).delete(entry.id); }
             });
+        }
+        obj.getRunStates = async function(runIds) {
+            if (!loading && (!states || Date.now() - loadedAt > 600000)) {
+                loading = obj.scriptFile.find({ type: 'job' }).project({ runId: 1, node: 1, status: 1, dispatchTime: 1, replaced: 1 }).toArray().then(function(jobs) {
+                    var fresh = { jobs: new Map(), runs: new Map() };
+                    jobs.forEach(function(job) { addState(fresh, job); });
+                    states = fresh; loadedAt = Date.now(); loading = null;
+                }, function(e) { loading = null; throw e; });
+            }
+            if (loading) await loading;
+            var found = [], all = states;
+            runIds.forEach(function(id) { var run = all.runs.get(String(id)); if (run) run.forEach(function(entry) { found.push(entry); }); });
+            return found;
         };
-        obj.getPendingJobs = function(nodeScope) {
-          if (nodeScope == null || !Array.isArray(nodeScope)) {
-            return false;
-          }
-          // return jobs that has online nodes and queue time requirements have been met
-          return obj.scriptFile.find( { 
-              type: 'job', 
-              node: { $in: nodeScope },
-              completeTime: null,
-              //dispatchTime: null,
-              $or: [
-                  { dontQueueUntil: null }, 
-                  { dontQueueUntil: { $lte: Math.floor(new Date() / 1000) } }
-              ]
-          }).toArray();
+        obj.getRunJobs = function(runId) { return obj.scriptFile.find({ type: 'job', runId: String(runId), replaced: { $ne: true } }).toArray(); };
+        obj.getOpenJobs = function(query) {
+            return obj.scriptFile.find(Object.assign({ type: 'job', completeTime: null }, query)).project({ runId: 1, node: 1, scheduleId: 1, dispatchTime: 1, scriptId: 1 }).toArray();
+        };
+        obj.getNodeJobs = function(nodeId, domain) {
+            return obj.scriptFile.find(obj.withDomain({ type: 'job', node: nodeId }, domain)).sort({ queueTime: -1 }).limit(200).toArray();
+        };
+        obj.addJobs = function(jobs) {
+            if (!jobs.length) return Promise.resolve();
+            var list = jobs.map(function(job) {
+                return Object.assign({ type: 'job', dispatchTime: null, startTime: null, completeTime: null, returnVal: null, errorVal: null, exitCode: null, status: null }, job);
+            });
+            // Both databases put the new id on each record.
+            return obj.scriptFile.insertMany(list).then(function() { change(function(all) { list.forEach(function(job) { addState(all, job); }); }); });
+        };
+        // Jobs that may be sent now. A job is repeated until its device returns a result.
+        obj.getPendingJobs = function(nodes) {
+            return obj.scriptFile.find({ type: 'job', node: { $in: nodes }, completeTime: null, $or: [{ dontQueueUntil: null }, { dontQueueUntil: { $lte: Math.floor(Date.now() / 1000) } }] }).toArray();
         };
         obj.getPendingJobForNodeScript = function(nodeId, scriptId) {
             return obj.scriptFile.find({ type: 'job', node: nodeId, scriptId: formatId(scriptId), completeTime: null }).limit(1).toArray();
         };
-        obj.getOpenJobs = function(domain, ids) {
-            var query = { type: 'job', completeTime: null };
-            if (ids) query._id = { $in: ids.map(function(id) { return formatId(id); }) };
-            return obj.scriptFile.find(obj.withDomain(query, domain)).sort({ queueTime: 1 })
-                .project({ scriptId: 1, scriptName: 1, node: 1, jobSchedule: 1, queueTime: 1, dontQueueUntil: 1, dispatchTime: 1, expiresAt: 1 }).toArray();
+        obj.closeJob = function(id, changes) {
+            return obj.scriptFile.updateOne({ _id: formatId(id), type: 'job', completeTime: null }, { $set: changes }).then(function(update) { if (update.modifiedCount) noteState(id, changes); return update; });
         };
-        obj.completeJob = function(id, changes) {
-            return obj.scriptFile.updateOne({ _id: formatId(id), type: 'job', completeTime: null }, { $set: changes });
+        // Devices that did not come online in time, and devices that never reported back.
+        obj.getLateJobs = function(now) {
+            return obj.scriptFile.find({ type: 'job', completeTime: null, $or: [{ dispatchTime: null, expiresAt: { $gt: 0, $lte: now } }, { dispatchTime: { $gt: 0, $lte: now - 8 * 86400 } }] })
+                .project({ runId: 1, dispatchTime: 1 }).toArray();
         };
-        obj.cancelJobs = function(ids, domain, dispatched, changes) {
-            var query = { type: 'job', _id: { $in: ids }, completeTime: null,
-                dispatchTime: dispatched ? { $gt: 0 } : null };
-            return obj.scriptFile.updateMany(obj.withDomain(query, domain), { $set: changes });
+        // The first caller that finds the run without open jobs gets true.
+        obj.finishRun = async function(runId, now) {
+            if ((await obj.scriptFile.find({ type: 'job', runId: String(runId), completeTime: null }).limit(1).toArray()).length) return false;
+            var update = await obj.scriptFile.updateOne({ _id: formatId(runId), type: 'run', finishedAt: null }, { $set: { finishedAt: now } });
+            return update.modifiedCount === 1;
         };
-        obj.expireQueuedJobs = function(now) {
-            return obj.scriptFile.updateMany({ type: 'job', completeTime: null, dispatchTime: null,
-                expiresAt: { $gt: 0, $lte: now } }, { $set: { completeTime: now, jobState: 'expired' } });
+        obj.getDueSchedules = function(now) {
+            return obj.scriptFile.find({ type: 'schedule', paused: { $ne: true }, nextRun: { $gt: 0, $lte: now } }).toArray();
         };
-        obj.getJobNodeHistory = function(nodeId, domain) {
-            return obj.scriptFile.find( { 
-                type: 'job', 
-                node: nodeId,
-                ...(domain == null ? {} : obj.domainFilter(domain))
-            }).sort({ queueTime: -1 }).limit(500).toArray();
+        obj.getSettings = function(domain) { return obj.all('settings', domain).then(function(found) { return found[0] || {}; }); };
+        obj.saveSettings = async function(domain, values) {
+            var found = (await obj.all('settings', domain))[0];
+            return found ? obj.update(found._id, values) : obj.add(Object.assign({ type: 'settings', domain: domain || '' }, values));
         };
-        obj.getJobScriptHistory = function(scriptId, domain) {
-            return obj.scriptFile.find( { 
-                type: 'job', 
-                scriptId: scriptId,
-                ...(domain == null ? {} : obj.domainFilter(domain))
-            }).sort({ completeTime: -1, queueTime: -1 }).limit(500).toArray();
-        };
-        obj.getJobHistory = function(domain, limit) {
-            return obj.scriptFile.find(obj.withDomain({ type: 'job' }, domain))
-                .sort({ completeTime: -1, queueTime: -1 }).limit(limit || 1000).toArray();
-        };
-        obj.updateScriptJobName = function(scriptId, scriptName) {
-            return obj.scriptFile.updateMany({ type: 'job', scriptId: scriptId }, { $set: { scriptName: scriptName } });    
-        };
-        obj.getJobSchedulesForScript = function(scriptId, domain) {
-            var query = { type: 'jobSchedule', scriptId: scriptId };
-            return obj.scriptFile.find(domain == null ? query : obj.withDomain(query, domain)).toArray();
-        };
-        obj.getJobSchedulesForNode = function (nodeId) {
-            return obj.scriptFile.find( { type: 'jobSchedule', node: nodeId } ).toArray();
-        };
-        obj.getJobSchedules = function(domain) {
-            return obj.scriptFile.find(obj.withDomain({ type: 'jobSchedule' }, domain)).sort({ startAt: -1 }).toArray();
-        };
-        obj.getJobSchedulesByIds = function(ids, domain) {
-            var query = { type: 'jobSchedule', _id: { $in: ids.map(function(id) { return formatId(id); }) } };
-            return obj.scriptFile.find(obj.withDomain(query, domain)).toArray();
-        };
-        obj.getIncompleteJobsForSchedule = function (schedId) {
-            return obj.scriptFile.find({ type: 'job', jobSchedule: { $in: referenceIds([schedId]) }, completeTime: null }).toArray();
-        };
-        obj.deletePendingJobsForSchedule = function (schedId) {
-            return obj.deletePendingJobsForSchedules([schedId]);
-        };
-        obj.deletePendingJobsForSchedules = function(ids) {
-            return obj.scriptFile.deleteMany({ type: 'job', jobSchedule: { $in: referenceIds(ids) }, completeTime: null });
-        };
-        obj.deleteJobSchedules = function(ids, domain) {
-            return obj.scriptFile.deleteMany(obj.withDomain({ type: 'jobSchedule', _id: { $in: ids } }, domain));
-        };
-        obj.updateJobSchedules = function(ids, domain, changes) {
-            var query = { type: 'jobSchedule', _id: { $in: ids } };
-            return obj.scriptFile.updateMany(obj.withDomain(query, domain), { $set: changes });
-        };
-        obj.getScheduleJobs = function(ids, domain, completed) {
-            if (ids.length === 0) return Promise.resolve([]);
-            var query = { type: 'job', jobSchedule: { $in: referenceIds(ids) }, completeTime: completed ? { $gt: 0 } : null };
-            var projection = { jobSchedule: 1, dispatchTime: 1, completeTime: 1 };
-            if (completed) {
-                query.jobState = { $nin: ['canceled', 'expired'] };
-                projection.errorVal = 1;
-            }
-            return obj.scriptFile.find(obj.withDomain(query, domain)).sort({ completeTime: -1, _id: -1 })
-                .project(projection).toArray();
-        };
-        obj.getPausedScheduleIds = function() {
-            return obj.scriptFile.find({ type: 'jobSchedule', paused: true }).project({ _id: 1 }).toArray();
-        };
-        obj.deleteOldHistory = function() {
-            var nowTime = Math.floor(new Date() / 1000);
-            var oldTime = nowTime - (86400 * 90); // 90 days
-            return obj.scriptFile.deleteMany( { type: 'job', completeTime: { $lte: oldTime } } );
-        };
-        obj.addVariable = function(name, scope, scopeTarget, value, domain) {
-            var vObj = { 
-                type: 'variable',
-                name: name,
-                scope: scope,
-                scopeTarget: scopeTarget,
-                value: value,
-                domain: domain || ''
-            };
-            return obj.scriptFile.insertOne(vObj);
+        obj.deleteOldHistory = async function(domain, before) {
+            var removed = await obj.scriptFile.deleteMany(obj.withDomain({ type: 'job', completeTime: { $gt: 0, $lte: before } }, domain));
+            if (removed && removed.deletedCount) loadedAt = 0;
+            return obj.scriptFile.deleteMany(obj.withDomain({ type: 'run', finishedAt: { $gt: 0, $lte: before } }, domain));
         };
         obj.getVariables = function(limiters, domain) {
-            if (limiters != null) {
-                var find = { 
-                    type: 'variable',
-                    name: { $in: limiters.names },
-                    $or: [ 
-                        { scope: 'global' },
-                        { $and: [
-                            { scope: 'script' },
-                            { scopeTarget: limiters.scriptId }
-                          ]
-                        },
-                        { $and: [
-                            { scope: 'mesh' },
-                            { scopeTarget: limiters.meshId }
-                          ]
-                        },
-                        { $and: [
-                            { scope: 'node' },
-                            { scopeTarget: limiters.nodeId }
-                          ]
-                        }
-                    ]
-                };
-                return obj.scriptFile.find(domain == null ? find : obj.withDomain(find, domain)).sort({ name: 1 }).toArray();
-            }
-            else {
-                var query = { type: 'variable' };
-                return obj.scriptFile.find(domain == null ? query : obj.withDomain(query, domain)).sort({ name: 1 }).toArray();
-            }
+            return obj.scriptFile.find(obj.withDomain({ type: 'variable', name: { $in: limiters.names }, $or: [
+                { scope: 'global' },
+                { scope: 'script', scopeTarget: { $in: [limiters.scriptId, String(limiters.scriptId)] } },
+                { scope: 'mesh', scopeTarget: limiters.meshId },
+                { scope: 'node', scopeTarget: limiters.nodeId }
+            ] }, domain)).toArray();
         };
-        obj.checkDefaults = function() {
-            obj.scriptFile.find( { type: 'folder', name: 'Shared', path: 'Shared' } ).toArray()
-            .then(found => {
-              if (found.length == 0) obj.addFolder('Shared', 'Shared', '');
-            })
-            .catch(e => { console.log('PLUGIN: ScriptTask: Default folder check failed. Error was: ', e); });
-        };
-        obj.ensureDomainDefaults = function(domain) {
-            return obj.scriptFile.find(obj.withDomain({ type: 'folder', name: 'Shared', path: 'Shared' }, domain)).toArray()
-                .then(function(found) { if (found.length == 0) return obj.addFolder('Shared', 'Shared', domain); });
-        };
-        
-        obj.checkDefaults();
+        setReady();
     };
     
     if (meshserver.args.mongodb) { // use MongDB
@@ -355,7 +180,7 @@ module.exports.CreateDB = function(meshserver) {
               // Check if we need to reset indexes
               var indexesByName = {}, indexCount = 0;
               for (var i in indexes) { indexesByName[indexes[i].name] = indexes[i]; indexCount++; }
-              if ((indexCount != 7) || (indexesByName['ScriptName1'] == null) || (indexesByName['ScriptPath1'] == null) || (indexesByName['JobTime1'] == null) || (indexesByName['JobNode1'] == null) || (indexesByName['JobScriptID1'] == null) || (indexesByName['Domain1'] == null)) {
+              if ((indexCount != 8) || (indexesByName['JobRunID1'] == null) || (indexesByName['ScriptName1'] == null) || (indexesByName['ScriptPath1'] == null) || (indexesByName['JobTime1'] == null) || (indexesByName['JobNode1'] == null) || (indexesByName['JobScriptID1'] == null) || (indexesByName['Domain1'] == null)) {
                   // Reset all indexes
                   console.log('Resetting plugin (ScriptTask) indexes...');
                   obj.scriptFile.dropIndexes(function (err) {
@@ -364,6 +189,7 @@ module.exports.CreateDB = function(meshserver) {
                       obj.scriptFile.createIndex({ queueTime: 1 }, { name: 'JobTime1' });
                       obj.scriptFile.createIndex({ node: 1 }, { name: 'JobNode1' });
                       obj.scriptFile.createIndex({ scriptId: 1 }, { name: 'JobScriptID1' });
+                      obj.scriptFile.createIndex({ runId: 1 }, { name: 'JobRunID1' });
                       obj.scriptFile.createIndex({ domain: 1 }, { name: 'Domain1' });
                   }); 
               }
@@ -389,6 +215,7 @@ module.exports.CreateDB = function(meshserver) {
             obj.scriptFilex.ensureIndex({ fieldName: 'node' });
             obj.scriptFilex.ensureIndex({ fieldName: 'scriptId' });
             obj.scriptFilex.ensureIndex({ fieldName: 'domain' });
+            obj.scriptFilex.ensureIndex({ fieldName: 'runId' });
         }
         obj.scriptFile = new NEMongo(obj.scriptFilex);
         formatId = function(id) { return id; };

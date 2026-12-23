@@ -136,7 +136,8 @@ function readJob(id) {
     if (value == null || value == '') return null;
     try { return JSON.parse(value); } catch (e) { return null; }
 }
-function writeJob(id, value) { db.Put(JOB + id, JSON.stringify(value)); }
+// The values for a script can hold passwords, so they are not written to the device's disk.
+function writeJob(id, value) { db.Put(JOB + id, JSON.stringify(value, function(key, item) { return key == 'replaceVars' ? undefined : item; })); }
 function forgetJob(id) { try { db.Put(JOB + id, ''); db.Delete(JOB + id); } catch (e) { } }
 
 // Entries the server never confirmed, for example because the job was deleted.

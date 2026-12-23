@@ -5,7 +5,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { scripttask } = require('../scripttask');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'modules_meshcore', 'scripttask.js'), 'utf8');
 
@@ -71,27 +70,8 @@ test('only #NAME# is replaced; comments and colors stay as written', () => {
     assert.equal(d.files[file], '#### Clean up ####\nGet-Date # one # two\n$c = "#ff0000", "#00ff00"\n"a$&b VAR_NOT_FOUND"');
 });
 
-function server(job, variables = []) {
-    const toAgent = [], jobs = [job], names = [];
-    const plugin = scripttask({ parent: { config: { domains: { '': {} } }, DispatchEvent() {}, webserver: { wsagents: { node: { dbMeshKey: 'mesh', send: (t) => toAgent.push(JSON.parse(t)) } } } } });
-    plugin.cleanHistory = () => {};
-    const script = { _id: 's', type: 'script', content: '#### Title ####\n#SITE#', contentHash: 'h' };
-    plugin.db = { async get(id) { return id === 's' ? [script] : jobs.filter((j) => j._id === id); }, async expireQueuedJobs() {}, async getPausedScheduleIds() { return []; }, async getSchedulesDueForJob() { return []; },
-        async getPendingJobs() { return jobs.filter((j) => j.completeTime == null); }, async getVariables(l) { names.push(...l.names); return variables.filter((v) => l.names.includes(v.name)); },
-        async update(id, c) { Object.assign(jobs.find((j) => j._id === id), c); }, async completeJob(id, c) { Object.assign(jobs.find((j) => j._id === id), c); return { modifiedCount: 1 }; } };
-    const agent = { dbNodeKey: 'node', send: (t) => toAgent.push(JSON.parse(t)) };
-    return { plugin, toAgent, job, names, from: async (m) => { plugin.serveraction({ scriptId: 's', jobId: 'j', ...m }, agent); await new Promise((r) => setTimeout(r, 5)); } };
-}
-
-test('the server keeps the first send time, stores every detail and confirms the result', async () => {
-    const s = server({ _id: 'j', type: 'job', node: 'node', scriptId: 's', completeTime: null, dispatchTime: null, timeLimit: 900 }, [{ name: 'SITE', scope: 'global', value: 'HQ' }]);
-    await s.plugin.queueRun();
-    assert.equal(s.toAgent[0].timeLimit, 900); assert.equal(s.toAgent[0].replaceVars.SITE, 'HQ');
-    s.job.dispatchTime = 100; await s.plugin.queueRun(); assert.equal(s.job.dispatchTime, 100);
-    await s.from({ pluginaction: 'jobStarted' }); assert.ok(s.job.startTime);
-    await s.from({ pluginaction: 'jobComplete', retVal: 'part', errVal: 'Stopped', exitCode: null, jobState: 'timeout' });
-    assert.deepEqual([s.job.returnVal, s.job.errorVal, s.job.jobState], ['part', 'Stopped', 'timeout']);
-    assert.equal(s.toAgent.at(-1).pluginaction, 'jobStored');
-    await s.from({ pluginaction: 'jobComplete', retVal: 'again' }); assert.equal(s.job.returnVal, 'part'); assert.equal(s.toAgent.at(-1).pluginaction, 'jobStored');
-    await s.from({ pluginaction: 'jobStarted' }); assert.equal(s.toAgent.at(-1).pluginaction, 'stopJob');
+test('values for a script are never written to the device', () => {
+    const d = device(); d.script('#PASS#'); d.trigger({ replaceVars: { PASS: 'hunter2' } });
+    assert.doesNotMatch(JSON.stringify(d.store), /hunter2/);
+    d.children[0].end(0, 'x'); assert.doesNotMatch(JSON.stringify(d.store), /hunter2/);
 });

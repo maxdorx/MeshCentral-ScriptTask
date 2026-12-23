@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Known Issues]
 - Please submit issues via [GitHub](https://github.com/maxdorx/MeshCentral-ScriptTask/issues).
 
+## [2.0.0] - 2026-12-23
+Restart MeshCentral after this update. Scripts, variables, active schedules and results are converted on the first start. Make a backup of the database first: version 1 cannot read schedules from version 2.
+### Changed
+- New pages: **Scripts**, **Activity**, **Schedules** and **Settings**.
+- **Run** opens a dialog with steps: devices, values, when, review. Only devices that can run the script are listed.
+- Devices can be chosen one by one, by device group or by tag. Schedules for a group or tag include devices that are added later.
+- Results are grouped by run, with a count for each status. Failed devices can be run again without repeating the others.
+- A schedule is one line, with its next run and last result.
+- The "Shared" folder is gone. A folder is optional.
+- Pausing a schedule stops new runs. Devices that already wait are canceled on the page of their run.
+- A schedule runs with the rights of the user who saved it last. It stops, and shows why, if that account is deleted or may no longer run scripts.
+### Added
+- **ScriptTask** tab on the page of each device, with its results and **Run a script**.
+- Values that a script asks for each time it runs: text, number, list or password. Passwords are never shown and are removed from the run when it ends.
+- Description, time limit and earlier versions for each script.
+- Email when a run ends, through the mail server that is set up in MeshCentral.
+- Settings for the time limit, offline devices and how long results are kept.
+### Fixed
+- Results appear on the page at once for every user, not only for user administrators.
+
 ## [1.1.0] - 2026-12-23
 Restart MeshCentral after this update, so agents get the new agent module.
 ### Fixed
