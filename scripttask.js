@@ -438,7 +438,7 @@ module.exports.scripttask = function (parent) {
         if (command.pluginaction == 'getScript') {
             if (!(await obj.db.getPendingJobForNodeScript(node, command.scriptId)).length) return;
             var script = (await obj.db.get(command.scriptId))[0];
-            if (script) agent.send(JSON.stringify({ action: 'plugin', plugin: 'scripttask', pluginaction: 'cacheScript', nodeid: node, rights: true, sessionid: true,
+            if (script) agent.send(JSON.stringify({ action: 'plugin', plugin: 'scripttask', pluginaction: 'cacheScript', nodeid: node,
                 script: { _id: script._id, name: script.name, filetype: script.filetype, content: script.content, contentHash: script.contentHash } }));
             return;
         }

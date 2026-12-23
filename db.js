@@ -191,6 +191,7 @@ module.exports.CreateDB = function(meshserver) {
             if (runs.length) loadedAt = 0;
             return runs.length;
         };
+        obj.toId = function(id) { return formatId(id); };
         obj.idList = function(ids) {
             return ids.map(function(id) { try { return formatId(String(id)); } catch (e) { return null; } }).filter(function(id) { return id != null; });
         };

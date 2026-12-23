@@ -23,10 +23,10 @@ function device(store = {}) {
     const timers = [], sandbox = { module: { exports: {} }, require: (n) => modules[n], process: { platform: 'win32', env: { windir: 'C:\\Windows' } }, setTimeout: (f, ms) => timers.push({ f, ms }), clearTimeout() {}, Date, Math, JSON };
     vm.runInNewContext(source, sandbox);
     const mesh = { SendCommand: (m) => sent.push(JSON.parse(JSON.stringify(m))) };
-    const call = (args) => sandbox.module.exports.consoleaction(args, 0, null, mesh);
+    const raw = (args, rights, sessionid, parent) => sandbox.module.exports.consoleaction(args, rights, sessionid, parent === undefined ? mesh : parent), call = (args) => raw({ action: 'plugin', plugin: 'scripttask', ...args });
     const script = (content, filetype = 'ps1') => call({ pluginaction: 'cacheScript', script: { _id: 's', filetype, content, contentHash: 'h' } });
     const trigger = (extra) => call({ pluginaction: 'triggerJob', jobId: 'j', scriptId: 's', scriptHash: 'h', dispatchTime: 5, ...extra });
-    return { store, files, sent, children, timers, call, script, trigger, last: () => sent.at(-1) };
+    return { raw, store, files, sent, children, timers, call, script, trigger, last: () => sent.at(-1) };
 }
 
 test('output, error text and exit code are all reported', () => {
@@ -61,6 +61,20 @@ test('the time limit and a stop request end the script and everything it started
     assert.deepEqual([d.last().jobState, d.last().retVal, d.last().exitCode], ['timeout', 'part', null]);
     const s = device(); s.script('x'); s.trigger(); s.call({ pluginaction: 'stopJob', jobId: 'j' }); s.children[0].end(1, '');
     assert.equal(s.last().jobState, 'stopped');
+});
+
+test('only the server can start or stop a script', () => {
+    const d = device(), script = { pluginaction: 'cacheScript', script: { _id: 's', filetype: 'ps1', content: 'x', contentHash: 'h' } }, job = { pluginaction: 'triggerJob', jobId: 'j', scriptId: 's', scriptHash: 'h' }, message = { action: 'plugin', plugin: 'scripttask' };
+    const routed = { userid: 'user//viewer', username: 'viewer', sessionid: 'abc', rights: 256 };
+    for (const part of [script, job]) {
+        d.raw({ ...message, ...part, ...routed }, 256, 'abc'); d.raw({ ...message, ...part, ...routed, _: ['scripttask', part.pluginaction] }, 256, 'abc'); // a browser
+        d.raw({ ...message, ...part }, null, null, {}); // a relay tunnel
+        d.raw({ ...part, _: ['scripttask', part.pluginaction] }, 0xFFFFFFFF, 'abc'); // the agent console
+    }
+    assert.equal(d.children.length, 0); assert.deepEqual(Object.keys(d.store), []); assert.deepEqual(d.sent, []);
+    d.script('x'); d.raw({ ...message, ...job, ...routed }, 256, 'abc'); assert.equal(d.children.length, 0);
+    d.trigger(); assert.equal(d.children.length, 1); d.raw({ ...message, ...routed, pluginaction: 'stopJob', jobId: 'j' }, 256, 'abc'); assert.equal(d.children.length, 1);
+    assert.match(d.raw({ _: ['scripttask', 'clearCache'] }, 0xFFFFFFFF, 'abc'), /cleared/);
 });
 
 test('only #NAME# is replaced; comments and colors stay as written', () => {

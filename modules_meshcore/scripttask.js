@@ -27,7 +27,21 @@ var dbg = function(str) {
     logStream.end('\n');
 }
 
+// Jobs come only from the MeshCentral server itself. MeshCentral also passes on
+// messages from browsers and relay tunnels; those have a user or a session.
+function trusted(args, rights, sessionid, parent) {
+    if (!parent || typeof parent.SendCommand != 'function') return false;
+    if (rights != null || sessionid != null) return false;
+    return args.userid === undefined && args.username === undefined && args.sessionid === undefined && args.rights === undefined;
+}
+
 function consoleaction(args, rights, sessionid, parent) {
+    if (args.action !== undefined) {
+        if (!trusted(args, rights, sessionid, parent)) return;
+        delete args['_'];
+    } else if (['clearAll', 'clearCache', 'debug', 'getPendingJobs'].indexOf(args['_'] ? args['_'][1] : null) < 0) {
+        return 'Commands: clearAll, clearCache, debug, getPendingJobs'; // The agent console
+    }
     isWsconnection = false;
     wscon = parent;
     var _sessionid = sessionid;

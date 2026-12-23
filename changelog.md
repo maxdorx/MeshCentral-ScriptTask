@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Known Issues]
 - Please submit issues via [GitHub](https://github.com/maxdorx/MeshCentral-ScriptTask/issues).
 
+## [2.2.1] - 2026-12-23
+Security update. Restart MeshCentral after this update, so agents get the new agent module.
+### Security
+- The agent module accepts jobs only from the MeshCentral server.
+### Fixed
+- Jobs from version 0.0.20 that still wait for a device start after an upgrade with MongoDB.
+
 ## [2.2.0] - 2026-12-23
 ### Added
 - Select several scripts under **Scripts**, or several runs under **Activity**, and delete them at once. Scripts and runs with waiting or running devices are kept.
