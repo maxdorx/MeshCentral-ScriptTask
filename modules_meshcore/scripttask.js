@@ -14,8 +14,9 @@ var wscon = null;
 var db = require('SimpleDataStore').Shared();
 var pendingDownload = [];
 var debug_flag = false;
-var runningJobs = [];
-var runningJobPIDs = {};
+var running = {};                 // jobId -> { job, child, timer }
+var JOB = 'pluginScriptTask_job_';
+var MAX_TEXT = 512 * 1024;        // longest output or error text sent to the server
 
 var dbg = function(str) {
     if (debug_flag !== true) return;
@@ -25,12 +26,6 @@ var dbg = function(str) {
     logStream.write('\n'+new Date().toLocaleString()+': '+ str);
     logStream.end('\n');
 }
-
-Array.prototype.remove = function(from, to) {
-  var rest = this.slice((to || from) + 1 || this.length);
-  this.length = from < 0 ? this.length + from : from;
-  return this.push.apply(this, rest);
-};
 
 function consoleaction(args, rights, sessionid, parent) {
     isWsconnection = false;
@@ -55,14 +50,17 @@ function consoleaction(args, rights, sessionid, parent) {
                 scriptId: args.scriptId,
                 replaceVars: args.replaceVars,
                 scriptHash: args.scriptHash,
+                timeLimit: args.timeLimit,
                 dispatchTime: args.dispatchTime
             };
-            //dbg('jObj args is ' + JSON.stringify(jObj));
+            // The server repeats a job until it has the result. A job that already
+            // started on this device is never started a second time.
+            if (answerKnownJob(jObj)) return;
             var sObj = getScriptFromCache(jObj.scriptId);
-            //dbg('sobj = ' + JSON.stringify(sObj) + ', shash = ' + jObj.scriptHash);
             if (sObj == null || sObj.contentHash != jObj.scriptHash) {
                 // get from the server, then run
-                //dbg('Getting and caching script '+ jObj.scriptId);
+                pendingDownload = pendingDownload.filter(function(pd) { return pd.jobId != jObj.jobId; });
+                pendingDownload.push(jObj);
                 mesh.SendCommand({ 
                     "action": "plugin", 
                     "plugin": "scripttask",
@@ -71,27 +69,25 @@ function consoleaction(args, rights, sessionid, parent) {
                     "sessionid": _sessionid,
                     "tag": "console"
                 });
-                pendingDownload.push(jObj);
             } else {
                 // ready to run
                 runScript(sObj, jObj);
             }
         break;
         case 'cacheScript':
-            var sObj = args.script;
-            cacheScript(sObj);
-            var setRun = [];
-            if (pendingDownload.length) {
-                pendingDownload.forEach(function(pd, k) { 
-                    if (pd.scriptId == sObj._id && pd.scriptHash == sObj.contentHash) {
-                        if (setRun.indexOf(pd) === -1) {
-                            runScript(sObj, pd);
-                            setRun.push(pd);
-                        }
-                        pendingDownload.remove(k);
-                    }
-                });
-            }
+            var script = args.script;
+            cacheScript(script);
+            var ready = pendingDownload.filter(function(pd) { return pd.scriptId == script._id && pd.scriptHash == script.contentHash; });
+            pendingDownload = pendingDownload.filter(function(pd) { return pd.scriptId != script._id; });
+            ready.forEach(function(pd) { if (!answerKnownJob(pd)) runScript(script, pd); });
+        break;
+        case 'jobStored':
+            // The server has the result, or no longer wants it.
+            if (!running[args.jobId]) forgetJob(args.jobId);
+        break;
+        case 'stopJob':
+            pendingDownload = pendingDownload.filter(function(pd) { return pd.jobId != args.jobId; });
+            if (running[args.jobId]) { running[args.jobId].reason = 'stopped'; stopProcess(running[args.jobId]); }
         break;
         case 'clearAll':
             clearCache();
@@ -127,354 +123,190 @@ function consoleaction(args, rights, sessionid, parent) {
     }
 }
 
-function finalizeJob(job, retVal, errVal) {
-    if (errVal != null && errVal.stack != null) errVal = errVal.stack;
-    runningJobs.remove(runningJobs.indexOf(job.jobId));
-    if (typeof runningJobPIDs[job.jobId] != 'undefined') delete runningJobPIDs[job.jobId];
-    mesh.SendCommand({ 
-        "action": "plugin", 
-        "plugin": "scripttask",
-        "pluginaction": "jobComplete",
-        "jobId": job.jobId,
-        "scriptId": job.scriptId,
-        "retVal": retVal,
-        "errVal": errVal,
-        "dispatchTime": job.dispatchTime, // include original run time (long running tasks could have tried a re-send)
-        "sessionid": _sessionid,
-        "tag": "console"
-    });
+function send(action, job, extra) {
+    var message = { action: 'plugin', plugin: 'scripttask', pluginaction: action, jobId: job.jobId, scriptId: job.scriptId, dispatchTime: job.dispatchTime, sessionid: _sessionid, tag: 'console' };
+    if (extra) Object.keys(extra).forEach(function(key) { message[key] = extra[key]; });
+    mesh.SendCommand(message);
 }
-//@TODO Test powershell on *nix devices with and without powershell installed
-function runPowerShell(sObj, jObj) {
-    if (process.platform != 'win32') return runPowerShellNonWin(sObj, jObj);
-    const fs = require('fs');
-    var rand =  Math.random().toString(32).replace('0.', '');
-    
-    var oName = 'st' + rand + '.txt';
-    var pName = 'st' + rand + '.ps1';
-    var pwshout = '', pwsherr = '', cancontinue = false;
+
+// What this device knows about a job survives an agent or computer restart:
+// { started } while it runs, { result } until the server confirms the result.
+function readJob(id) {
+    var value = db.Get(JOB + id);
+    if (value == null || value == '') return null;
+    try { return JSON.parse(value); } catch (e) { return null; }
+}
+function writeJob(id, value) { db.Put(JOB + id, JSON.stringify(value)); }
+function forgetJob(id) { try { db.Put(JOB + id, ''); db.Delete(JOB + id); } catch (e) { } }
+
+// Entries the server never confirmed, for example because the job was deleted.
+function forgetOldJobs() {
     try {
-        fs.writeFileSync(pName, sObj.content);
-        var outstr = '', errstr = '';
-        var child = require('child_process').execFile(process.env['windir'] + '\\system32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy Bypass'] );
-        child.stderr.on('data', function (chunk) { errstr += chunk; });
-        child.stdout.on('data', function (chunk) { });
-        runningJobPIDs[jObj.jobId] = child.pid;
-        child.stdin.write('.\\' + pName + ' | Out-File ' + oName + ' -Encoding UTF8\r\n');
-        child.on('exit', function(procRetVal, procRetSignal) {
-            dbg('Exiting with '+procRetVal + ', Signal: ' + procRetSignal); 
-            if (errstr != '') {
-                finalizeJob(jObj, null, errstr);
-                try { 
-                    fs.unlinkSync(oName);
-                    fs.unlinkSync(pName);
-                } catch (e) { dbg('Could not unlink files, error was: ' + e); }
-                return;
-            }
-            if (procRetVal == 1) {
-                finalizeJob(jObj, null, 'Process terminated unexpectedly.');
-                try { 
-                    fs.unlinkSync(oName);
-                    fs.unlinkSync(pName);
-                } catch (e) { dbg('Could not unlink files, error was: ' + e); }
-                return;
-            }
-            try { 
-                outstr = fs.readFileSync(oName, 'utf8').toString();
-            } catch (e) { outstr = (procRetVal) ? 'Failure' : 'Success'; }
-            if (outstr) {
-                //outstr = outstr.replace(/[^\x20-\x7E]/g, ''); 
-                try { outstr = outstr.trim(); } catch (e) { }
-            } else {
-                outstr = (procRetVal) ? 'Failure' : 'Success';
-            }
-            dbg('Output is: ' + outstr);
-            finalizeJob(jObj, outstr);
-            try { 
-                fs.unlinkSync(oName);
-                fs.unlinkSync(pName);
-            } catch (e) { }
+        var limit = Math.floor(Date.now() / 1000) - 30 * 86400;
+        db.Keys.forEach(function(key) {
+            if (key.indexOf(JOB) !== 0 || running[key.substring(JOB.length)]) return;
+            var known = readJob(key.substring(JOB.length));
+            if (known && (known.started || (known.result && known.result.endTime) || 0) < limit) forgetJob(key.substring(JOB.length));
         });
-        child.stdin.write('exit\r\n');
-        //child.waitExit(); // this was causing the event loop to stall on long-running scripts, switched to '.on exit'
-
-    } catch (e) { 
-        dbg('Error block was (PowerShell): ' + e);
-        finalizeJob(jObj, null, e);
-    }
+    } catch (e) { }
 }
 
-function runPowerShellNonWin(sObj, jObj) {
-    const fs = require('fs');
-    var rand =  Math.random().toString(32).replace('0.', '');
-    
-    var path = '';
-    var pathTests = [
-        '/usr/local/mesh',
-        '/tmp',
-        '/usr/local/mesh_services/meshagent', 
-        '/var/tmp'
-    ];
-    pathTests.forEach(function(p) {
-        if (path == '' && fs.existsSync(p)) { path = p; }
-    });
-    dbg('Path chosen is: ' + path);
-    path = path + '/';
-    
-    var oName = 'st' + rand + '.txt';
-    var pName = 'st' + rand + '.ps1';
-    var pwshout = '', pwsherr = '', cancontinue = false;
-    try {
-        var childp = require('child_process').execFile('/bin/sh', ['sh']);
-        childp.stderr.on('data', function (chunk) { pwsherr += chunk; });
-        childp.stdout.on('data', function (chunk) { pwshout += chunk; });
-        childp.stdin.write('which pwsh' + '\n');
-        childp.stdin.write('exit\n');
-        childp.waitExit();
-    } catch (e) { finalizeJob(jObj, null, "Couldn't determine pwsh in env: " + e); }
-    if (pwsherr != '') {
-        finalizeJob(jObj, null, "PowerShell env determination error: " + pwsherr);
-        return;
-    }
-    if (pwshout.trim() != '') {
-        cancontinue = true;
-    }
-    if (cancontinue === false) { finalizeJob(jObj, null, "PowerShell is not installed"); return; }
-    try {
-        fs.writeFileSync(path + pName, '#!' + pwshout + '\n' + sObj.content.split('\r\n').join('\n').split('\r').join('\n'));
-        var outstr = '', errstr = '';
-        var child = require('child_process').execFile('/bin/sh', ['sh']);
-        child.stderr.on('data', function (chunk) { errstr += chunk; });
-        child.stdout.on('data', function (chunk) { });
-        runningJobPIDs[jObj.jobId] = child.pid;
-        
-        child.stdin.write('cd ' + path + '\n');                                                                                                                                                
-        child.stdin.write('chmod a+x ' + pName + '\n');                                                                                                                                        
-        child.stdin.write('./' + pName + ' > ' + oName + '\n');
-        child.on('exit', function(procRetVal, procRetSignal) {
-            if (errstr != '') {
-                finalizeJob(jObj, null, errstr);
-                try {
-                    fs.unlinkSync(path + oName);
-                    fs.unlinkSync(path + pName);
-                } catch (e) { dbg('Could not unlink files, error was: ' + e + ' for path ' + path); }
-                return;
-            }
-            if (procRetVal == 1) {
-                finalizeJob(jObj, null, 'Process terminated unexpectedly.');
-                try {
-                    fs.unlinkSync(path + oName);
-                    fs.unlinkSync(path + pName);
-                } catch (e) { dbg('Could not unlink files1, error was: ' + e + ' for path ' + path); }
-                return;
-            }
-            try { 
-                outstr = fs.readFileSync(path + oName, 'utf8').toString();
-            } catch (e) { outstr = (procRetVal) ? 'Failure' : 'Success'; }
-            if (outstr) {
-                //outstr = outstr.replace(/[^\x20-\x7E]/g, ''); 
-                try { outstr = outstr.trim(); } catch (e) { }
-            } else {
-                outstr = (procRetVal) ? 'Failure' : 'Success';
-            }
-            dbg('Output is: ' + outstr);
-            finalizeJob(jObj, outstr);
-            try {
-                fs.unlinkSync(path + oName);
-                fs.unlinkSync(path + pName);
-            } catch (e) { dbg('Could not unlink files2, error was: ' + e + ' for path ' + path); }
-        });
-        child.stdin.write('exit\n');
-    } catch (e) { 
-        dbg('Error block was (PowerShellNonWin): ' + e);
-        finalizeJob(jObj, null, e);
-    }
-}
-
-function runBat(sObj, jObj) {
-    if (process.platform != 'win32') {
-        finalizeJob(jObj, null, 'Platform not supported.');
-        return;
-    }
-    const fs = require('fs');
-    var rand =  Math.random().toString(32).replace('0.', '');
-    var oName = 'st' + rand + '.txt';
-    var pName = 'st' + rand + '.bat';
-    try {
-        fs.writeFileSync(pName, sObj.content);
-        var outstr = '', errstr = '';
-        var child = require('child_process').execFile(process.env['windir'] + '\\system32\\cmd.exe');
-        child.stderr.on('data', function (chunk) { errstr += chunk; });
-        child.stdout.on('data', function (chunk) { });
-        runningJobPIDs[jObj.jobId] = child.pid;
-        child.stdin.write(pName + ' > ' + oName + '\r\n');
-        child.stdin.write('exit\r\n');
-
-        child.on('exit', function(procRetVal, procRetSignal) {
-            if (errstr != '') {
-                try { 
-                    fs.unlinkSync(oName);
-                    fs.unlinkSync(pName);
-                } catch (e) { dbg('Could not unlink files, error was: ' + e); }
-                finalizeJob(jObj, null, errstr);
-                return;
-            }
-            if (procRetVal == 1) {
-                try { 
-                    fs.unlinkSync(oName);
-                    fs.unlinkSync(pName);
-                } catch (e) { dbg('Could not unlink files, error was: ' + e); }
-                finalizeJob(jObj, null, 'Process terminated unexpectedly.');
-                return;
-            }
-            try { 
-                outstr = fs.readFileSync(oName, 'utf8').toString();
-            } catch (e) { outstr = (procRetVal) ? 'Failure' : 'Success'; }
-            if (outstr) {
-                //outstr = outstr.replace(/[^\x20-\x7E]/g, ''); 
-                try { outstr = outstr.trim(); } catch (e) { }
-            } else {
-                outstr = (procRetVal) ? 'Failure' : 'Success';
-            }
-            dbg('Output is: ' + outstr);
-            try {
-                fs.unlinkSync(oName);
-                fs.unlinkSync(pName);
-            } catch (e) { dbg('Could not unlink files, error was: ' + e); }
-            finalizeJob(jObj, outstr);
-        });
-    } catch (e) { 
-        dbg('Error block was (BAT): ' + e);
-        finalizeJob(jObj, null, e);
-    }
-}
-
-function runBash(sObj, jObj) {
-    if (process.platform == 'win32') {
-        finalizeJob(jObj, null, 'Platform not supported.');
-        return;
-    }
-    //dbg('proc is ' + JSON.stringify(process));
-    const fs = require('fs');
-    var path = '';
-    var pathTests = [
-        '/usr/local/mesh',
-        '/tmp',
-        '/usr/local/mesh_services/meshagent', 
-        '/var/tmp'
-    ];
-    pathTests.forEach(function(p) {
-        if (path == '' && fs.existsSync(p)) { path = p; }
-    });
-    dbg('Path chosen is: ' + path);
-    path = path + '/';
-    //var child = require('child_process');
-    //child.execFile(process.env['windir'] + '\\system32\\cmd.exe', ['/c', 'RunDll32.exe user32.dll,LockWorkStation'], { type: 1 });
-    
-    var rand =  Math.random().toString(32).replace('0.', '');
-    var oName = 'st' + rand + '.txt';
-    var pName = 'st' + rand + '.sh';
-    try {
-        fs.writeFileSync(path + pName, sObj.content);
-        var outstr = '', errstr = '';
-        var child = require('child_process').execFile('/bin/sh', ['sh']);
-        child.stderr.on('data', function (chunk) { errstr += chunk; });
-        child.stdout.on('data', function (chunk) { });
-        runningJobPIDs[jObj.jobId] = child.pid;
-        child.stdin.write('cd ' + path + '\n');
-        child.stdin.write('chmod a+x ' + pName + '\n');
-        child.stdin.write('./' + pName + ' > ' + oName + '\n');
-        child.stdin.write('exit\n');
-        
-        child.on('exit', function(procRetVal, procRetSignal) {
-            if (errstr != '') {
-                try {
-                    fs.unlinkSync(path + oName);
-                    fs.unlinkSync(path + pName);
-                } catch (e) { dbg('Could not unlink files, error was: ' + e + ' for path ' + path); }
-                finalizeJob(jObj, null, errstr);
-                return;
-            }
-            if (procRetVal == 1) {
-                try {
-                    fs.unlinkSync(path + oName);
-                    fs.unlinkSync(path + pName);
-                } catch (e) { dbg('Could not unlink files1, error was: ' + e + ' for path ' + path); }
-                finalizeJob(jObj, null, 'Process terminated unexpectedly.');
-                return;
-            }
-            try { 
-                outstr = fs.readFileSync(path + oName, 'utf8').toString();
-            } catch (e) { outstr = (procRetVal) ? 'Failure' : 'Success'; }
-            if (outstr) {
-                //outstr = outstr.replace(/[^\x20-\x7E]/g, ''); 
-                try { outstr = outstr.trim(); } catch (e) { }
-            } else {
-                outstr = (procRetVal) ? 'Failure' : 'Success';
-            }
-            dbg('Output is: ' + outstr);
-            try {
-                fs.unlinkSync(path + oName);
-                fs.unlinkSync(path + pName);
-            } catch (e) { dbg('Could not unlink files2, error was: ' + e + ' for path ' + path); }
-            finalizeJob(jObj, outstr);
-        });
-    } catch (e) { 
-        dbg('Error block was (bash): ' + e);
-        finalizeJob(jObj, null, e);
-    }
-}
-
-function jobIsRunning(jObj) {
-    if (runningJobs.indexOf(jObj.jobId) === -1) return false;
+function answerKnownJob(job) {
+    if (running[job.jobId]) { send('jobStarted', running[job.jobId].job); return true; }
+    var known = readJob(job.jobId);
+    if (known == null) return false;
+    if (known.result) { send('jobComplete', known.job, known.result); return true; }
+    // It was started, but neither the script nor its result is here any more.
+    finalizeJob(known.job || job, { state: 'interrupted' });
     return true;
 }
 
-function runScript(sObj, jObj) {
-    // get current processes and clean running jobs if they are no longer running (computer fell asleep, user caused process to stop, etc.)
-    if (process.platform != 'linux' && runningJobs.length) { // linux throws errors here in the meshagent for some reason
-        require('process-manager').getProcesses(function (plist) {
-            dbg('Got process list');
-            dbg('There are currently ' + runningJobs.length + ' running jobs.');
-            if (runningJobs.length) {
-                runningJobs.forEach(function (jobId, idx) {
-                    dbg('Checking for running job: ' + jobId + ' with PID ' + runningJobPIDs[jobId]);
-                    if (typeof plist[runningJobPIDs[jobId]] == 'undefined' || typeof plist[runningJobPIDs[jobId]].cmd != 'string') {
-                        dbg('Found job with no process. Removing running status.');
-                        delete runningJobPIDs[jobId];
-                        runningJobs.remove(runningJobs.indexOf(idx));
-                        //dbg('RunningJobs: ' + JSON.stringify(runningJobs));
-                        //dbg('RunningJobsPIDs: ' + JSON.stringify(runningJobPIDs));
-                    }
-                });
-            }
-        });
-    }
-    if (jobIsRunning(jObj)) { dbg('Job already running job id [' + jObj.jobId + ']. Skipping.'); return; }
-    if (jObj.replaceVars != null) {
-        Object.getOwnPropertyNames(jObj.replaceVars).forEach(function(key) {
-          var val = jObj.replaceVars[key];
-          sObj.content = sObj.content.replace(new RegExp('#'+key+'#', 'g'), val);
-          dbg('replacing var '+ key + ' with ' + val);
-        });
-        sObj.content = sObj.content.replace(new RegExp('#(.*?)#', 'g'), 'VAR_NOT_FOUND');
-    }
-    runningJobs.push(jObj.jobId);
-    dbg('Running Script '+ sObj._id);
-    switch (sObj.filetype) {
-        case 'ps1':
-            runPowerShell(sObj, jObj);
-        break;
-        case 'bat':
-            runBat(sObj, jObj);
-        break;
-        case 'bash':
-            runBash(sObj, jObj);
-        break;
-        default:
-            dbg('Unknown filetype: '+ sObj.filetype);
-        break;
-    }
+function limitText(value) {
+    value = String(value == null ? '' : value);
+    if (value.charCodeAt(0) === 0xFEFF) value = value.substring(1);
+    value = value.trim();
+    return value.length > MAX_TEXT ? value.substring(0, MAX_TEXT) + '\n[Shortened: the text is ' + value.length + ' characters long.]' : value;
+}
+
+// result: { out, err, code, state }. state is set when the script did not end by itself.
+function finalizeJob(job, result) {
+    var entry = running[job.jobId];
+    if (entry && entry.timer) { try { clearTimeout(entry.timer); } catch (e) { } }
+    delete running[job.jobId];
+    var out = limitText(result.out), err = result.err;
+    if (err != null && err.stack != null) err = err.stack;
+    err = limitText(err);
+    var failed = result.state != null || err != '' || (result.code != null && result.code !== 0);
+    if (failed && err == '') err = { timeout: 'Stopped after the time limit.', stopped: 'Stopped by a user.',
+        interrupted: 'The device or its agent restarted before the script finished. The script was not started again.' }[result.state] || ('The script ended with exit code ' + result.code + '.');
+    var message = { retVal: out != '' ? out : (failed ? null : 'Success'), errVal: failed ? err : null, exitCode: result.code == null ? null : result.code, jobState: result.state || null, endTime: Math.floor(Date.now() / 1000) };
+    writeJob(job.jobId, { job: job, result: message });
+    send('jobComplete', job, message);
+}
+
+function removeFiles(files) {
+    var fs = require('fs');
+    files.forEach(function(name) { try { fs.unlinkSync(name); } catch (e) { } });
+}
+function readText(name) {
+    try { return require('fs').readFileSync(name, 'utf8').toString(); } catch (e) { return ''; }
+}
+
+// Ends the script and every program it started.
+function stopProcess(entry) {
+    try {
+        if (process.platform == 'win32') {
+            var killer = require('child_process').execFile(process.env['windir'] + '\\system32\\taskkill.exe', ['taskkill', '/PID', '' + entry.child.pid, '/T', '/F']);
+            killer.stdout.on('data', function() { });
+            killer.stderr.on('data', function() { });
+            entry.killer = killer;
+        } else {
+            var sh = require('child_process').execFile('/bin/sh', ['sh']);
+            sh.stdout.on('data', function() { });
+            sh.stderr.on('data', function() { });
+            sh.stdin.write('stop() { for c in $(ps -A -o pid= -o ppid= | awk -v p="$1" \'$2 == p { print $1 }\'); do stop $c; done; kill -9 $1 2>/dev/null; }\nstop ' + entry.child.pid + '\nexit\n');
+            entry.killer = sh;
+        }
+    } catch (e) { dbg('Could not stop the script: ' + e); }
+}
+
+// Starts a shell, sends it the given lines and reports when it ends.
+function runShell(job, program, programArgs, lines, output, files) {
+    var child;
+    try { child = require('child_process').execFile(program, programArgs); } catch (e) { removeFiles(files); throw e; }
+    var entry = { job: job, child: child, reason: null, timer: null }, errors = '', ended = false;
+    running[job.jobId] = entry;
+    child.stderr.on('data', function(chunk) { if (errors.length <= MAX_TEXT) errors += chunk; });
+    child.stdout.on('data', function(chunk) { });
+    child.on('exit', function(code) {
+        if (ended) return;
+        ended = true;
+        var out = readText(output);
+        removeFiles(files);
+        // Windows returns exit codes as unsigned numbers.
+        if (typeof code == 'number' && code > 0x7FFFFFFF) code = code - 0x100000000;
+        finalizeJob(job, { out: out, err: errors, code: entry.reason ? null : code, state: entry.reason });
+    });
+    if (job.timeLimit > 0) entry.timer = setTimeout(function() { entry.timer = null; entry.reason = 'timeout'; stopProcess(entry); }, job.timeLimit * 1000);
+    lines.forEach(function(line) { child.stdin.write(line); });
+}
+
+function unixFolder() {
+    var fs = require('fs'), path = '';
+    ['/usr/local/mesh', '/tmp', '/usr/local/mesh_services/meshagent', '/var/tmp'].forEach(function(p) {
+        if (path == '' && fs.existsSync(p)) { path = p; }
+    });
+    return path + '/';
+}
+function fileName() { return 'st' + Math.random().toString(32).replace('0.', ''); }
+
+function runPowerShell(content, job) {
+    if (process.platform != 'win32') return runPowerShellNonWin(content, job);
+    var name = fileName(), script = name + '.ps1', output = name + '.txt';
+    require('fs').writeFileSync(script, content);
+    runShell(job, process.env['windir'] + '\\system32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy Bypass'], [
+        '.\\' + script + ' | Out-File ' + output + ' -Encoding UTF8; $stOk = $?; $stCode = $LASTEXITCODE\r\n',
+        'exit $(if ($stOk) { 0 } elseif ($stCode) { $stCode } else { 1 })\r\n'
+    ], output, [script, output]);
+}
+
+function runPowerShellNonWin(content, job) {
+    var found = '', child = require('child_process').execFile('/bin/sh', ['sh']);
+    child.stdout.on('data', function(chunk) { found += chunk; });
+    child.stderr.on('data', function(chunk) { });
+    child.stdin.write('command -v pwsh\nexit\n');
+    child.waitExit();
+    found = found.trim();
+    if (found == '') { finalizeJob(job, { err: 'PowerShell is not installed.' }); return; }
+    runUnix('#!' + found + '\n' + content.split('\r\n').join('\n').split('\r').join('\n'), job, '.ps1');
+}
+
+function runBat(content, job) {
+    if (process.platform != 'win32') { finalizeJob(job, { err: 'Batch scripts run on Windows only.' }); return; }
+    var name = fileName(), script = name + '.bat', output = name + '.txt';
+    require('fs').writeFileSync(script, content);
+    runShell(job, process.env['windir'] + '\\system32\\cmd.exe', undefined, [
+        'call .\\' + script + ' > ' + output + ' < nul\r\n',
+        'exit %errorlevel%\r\n'
+    ], output, [script, output]);
+}
+
+function runBash(content, job) {
+    if (process.platform == 'win32') { finalizeJob(job, { err: 'Bash scripts run on macOS and Linux only.' }); return; }
+    runUnix(content, job, '.sh');
+}
+
+function runUnix(content, job, extension) {
+    var path = unixFolder(), name = fileName(), script = name + extension, output = name + '.txt';
+    require('fs').writeFileSync(path + script, content);
+    runShell(job, '/bin/sh', ['sh'], [
+        'cd ' + path + '\n',
+        'chmod a+x ' + script + '\n',
+        './' + script + ' > ' + output + ' < /dev/null\n',
+        'exit $?\n'
+    ], path + output, [path + script, path + output]);
+}
+
+// Replaces #NAME#. Only names count: other text between two # characters, such
+// as comments and color codes, is left alone.
+function fillVariables(content, values) {
+    values = values || {};
+    Object.getOwnPropertyNames(values).forEach(function(key) { content = content.split('#' + key + '#').join(String(values[key])); });
+    return content.replace(/#[A-Za-z_][A-Za-z0-9_:.\-]*#/g, 'VAR_NOT_FOUND');
+}
+
+function runScript(sObj, job) {
+    if (running[job.jobId]) return;
+    forgetOldJobs();
+    writeJob(job.jobId, { job: job, started: Math.floor(Date.now() / 1000) });
+    send('jobStarted', job);
+    try {
+        var content = fillVariables(String(sObj.content || ''), job.replaceVars);
+        if (sObj.filetype == 'ps1') runPowerShell(content, job);
+        else if (sObj.filetype == 'bat') runBat(content, job);
+        else if (sObj.filetype == 'bash') runBash(content, job);
+        else finalizeJob(job, { err: 'Unknown script type.' });
+    } catch (e) { finalizeJob(job, { err: e }); }
 }
 function getScriptFromCache(id) {
     var script = db.Get('pluginScriptTask_script_' + id);
@@ -494,11 +326,6 @@ function clearCache() {
             db.Delete(k);
         }
     });
-}
-
-function sendConsoleText(text, sessionid) {
-    if (typeof text == 'object') { text = JSON.stringify(text); }
-    mesh.SendCommand({ "action": "msg", "type": "console", "value": text, "sessionid": sessionid });
 }
 
 module.exports = { consoleaction : consoleaction };

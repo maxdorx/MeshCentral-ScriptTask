@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Known Issues]
 - Please submit issues via [GitHub](https://github.com/maxdorx/MeshCentral-ScriptTask/issues).
 
+## [1.1.0] - 2026-12-23
+Restart MeshCentral after this update, so agents get the new agent module.
+### Fixed
+- Text between two `#` characters, such as a `#### Title ####` comment, was replaced with `VAR_NOT_FOUND`, which could break the script. Only variable names like `#SITE#` are replaced now.
+- A script that ends with an exit code other than 0 is shown as **Error**. Before, most exit codes were ignored.
+- A script no longer runs twice when the device restarts or loses its connection. It is shown as **Interrupted** and is not started again.
+### Added
+- Results show the full output, the error text and the exit code. Before, the output was dropped when there was an error.
+- Time limit for every run, 1 hour by default and up to 24 hours. After that the script and every program it started are stopped. Existing schedules get 24 hours.
+- **Stop running** in the Queue stops the script on the device. Before, it only stopped sending the job again.
+
 ## [1.0.18] - 2026-12-23
 ### Fixed
 - The name of the selected script or folder was shown too large and in grey.

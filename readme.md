@@ -46,13 +46,15 @@ Every run and schedule is also checked against the user's rights on each request
 - Scripts are cached by MeshAgent and checked by content hash before execution.
 - Temporary endpoint script/output files are removed after a run.
 - Completed job history is retained for 90 days by the existing cleanup process.
+- Each result has the output, the error text and the exit code. A script counts as failed if it writes to the error stream, ends with an exit code other than 0, or exceeds its time limit.
+- A script is started only once per run. If the device restarts before it finishes, the run is shown as Interrupted.
 - Offline devices retain queued work on the server until the agent reconnects.
 
 ## Variables
 
 Variables may be global, script, device-group, or device scoped. More specific values override broader values in this order: global, script, device group, device.
 
-Reference a variable with hashes, for example `#SITE_CODE#`. Missing variables are replaced with `VAR_NOT_FOUND` immediately before execution.
+Reference a variable with hashes, for example `#SITE_CODE#`. Missing variables are replaced with `VAR_NOT_FOUND` immediately before execution. Other text between two `#` characters, such as comments and color codes, is not changed.
 
 ## Safety notes
 

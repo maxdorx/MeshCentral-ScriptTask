@@ -113,7 +113,7 @@ test('deployment controls require visibility of every target', async () => {
     assert.equal(schedules.some(row => row.paused), false);
 });
 
-test('queue cancellation keeps separate guards for unsent jobs and stopped retries', async () => {
+test('queue cancellation keeps separate guards for waiting and running jobs', async () => {
     const { action, jobs } = scenario();
     const selection = ['waiting', 'sent', 'hidden', 'foreign', 'failed'];
     const canceled = await action({ pluginaction: 'cancelQueuedJobs', ids: selection });
@@ -122,8 +122,8 @@ test('queue cancellation keeps separate guards for unsent jobs and stopped retri
     assert.equal(jobs[0].cancelReason, 'Canceled in queue');
     assert.equal(jobs[1].completeTime, null);
     const stopped = await action({ pluginaction: 'cancelQueuedJobs', ids: selection, dispatched: true });
-    assert.equal(stopped.message, 'Stopped retries for 1 job. 4 jobs were unavailable.');
-    assert.equal(jobs[1].cancelReason, 'Retries stopped');
+    assert.equal(stopped.message, 'Stopped 1 job. 4 jobs were unavailable.');
+    assert.equal(jobs[1].cancelReason, 'Stopped');
     assert.ok(jobs[1].dispatchTime);
     assert.ok(jobs.slice(2).every(job => !job.jobState));
 });

@@ -7,6 +7,9 @@
 
 "use strict";
 
+// Seconds a script may run before it is stopped.
+const TIME_LIMITS = [900, 1800, 3600, 7200, 28800, 86400];
+
 module.exports.scripttask = function (parent) {
     var obj = {};
     obj.parent = parent;
@@ -312,12 +315,13 @@ module.exports.scripttask = function (parent) {
             .then(async (script) => {
                 if (script.length != 1 || script[0].type != 'script') return;
                 script = script[0];
-                var foundVars = script.content.match(/#(.*?)#/g);
+                // Every text between two # characters is a candidate; only existing variables are filled in.
+                var foundVars = script.content.match(/#[^#\r\n]{1,160}(?=#)/g);
                 var replaceVars = {};
                 if (foundVars != null && foundVars.length > 0) {
                     var foundVarNames = [];
                     foundVars.forEach(fv => {
-                        foundVarNames.push(fv.replace(/^#+|#+$/g, ''));
+                        foundVarNames.push(fv.substring(1));
                     });
 
                     var limiters = {
@@ -350,12 +354,14 @@ module.exports.scripttask = function (parent) {
                     scriptId: job.scriptId,
                     replaceVars: replaceVars,
                     scriptHash: script.contentHash,
+                    timeLimit: job.timeLimit || 86400,
                     dispatchTime: dispatchTime
                 };
                 //obj.debug('ScriptTask', 'Sending job to agent');
                 try {
                     obj.meshServer.webserver.wsagents[job.node].send(JSON.stringify(jObj));
-                    return obj.db.update(job._id, { dispatchTime: dispatchTime });
+                    // A job is sent again until the device returns its result. The device starts it only once.
+                    if (job.dispatchTime == null) return obj.db.update(job._id, { dispatchTime: dispatchTime });
                 } catch (e) { }
             })
             .catch(e => console.log('PLUGIN: ScriptTask: Could not dispatch job.', e));
@@ -445,7 +451,7 @@ module.exports.scripttask = function (parent) {
             var id = deploymentId(schedule), grouping = deployments.get(id);
             if (!grouping) {
                 grouping = { id: id, scriptId: schedule.scriptId, recur: schedule.recur, interval: schedule.interval,
-                    startAt: schedule.startAt, endAt: schedule.endAt, daysOfWeek: schedule.daysOfWeek,
+                    startAt: schedule.startAt, endAt: schedule.endAt, daysOfWeek: schedule.daysOfWeek, timeLimit: schedule.timeLimit || 86400,
                     paused: schedule.paused === true, targets: [], errors: 0, reported: 0 };
                 deployments.set(id, grouping);
             }
@@ -531,12 +537,12 @@ module.exports.scripttask = function (parent) {
                         if (/^[=+\-@]/.test(value)) value = "'" + value;
                         return '"' + value.replace(/"/g, '""') + '"';
                     }
-                    var output = ['Time,Device ID,Script,Run By,Status,Output,Error'];
+                    var output = ['Time,Device ID,Script,Run By,Status,Output,Error,Exit Code'];
                     rows.forEach(function(r) {
-                        var status = r.jobState === 'canceled' ? 'Canceled' : r.jobState === 'expired' ? 'Expired' :
+                        var status = r.jobState === 'canceled' ? 'Canceled' : r.jobState === 'expired' ? 'Expired' : r.jobState === 'timeout' ? 'Timed out' : r.jobState === 'interrupted' ? 'Interrupted' :
                             r.errorVal != null ? 'Error' : r.returnVal != null ? 'Completed' : r.dispatchTime != null ? 'Running' : 'Queued';
                         var detail = r.cancelReason ? r.cancelReason + (r.canceledBy ? ' by ' + r.canceledBy : '') : r.returnVal;
-                        output.push([new Date(((r.completeTime || r.dispatchTime || r.queueTime) || 0) * 1000).toISOString(), r.node, r.scriptName || r.scriptId, r.runBy, status, detail, r.errorVal].map(csv).join(','));
+                        output.push([new Date(((r.completeTime || r.dispatchTime || r.queueTime) || 0) * 1000).toISOString(), r.node, r.scriptName || r.scriptId, r.runBy, status, detail, r.errorVal, r.exitCode].map(csv).join(','));
                     });
                     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
                     res.setHeader('Content-Disposition', 'attachment; filename="scripttask-results.csv"');
@@ -720,7 +726,7 @@ module.exports.scripttask = function (parent) {
                     var jobs = await obj.db.getIncompleteJobsForSchedule(s._id);
                     if (jobs.length === 0) {
                         if (!scripts.length || scripts[0].type !== 'script') return;
-                        await obj.db.addJob({ scriptId: scripts[0]._id, scriptName: scripts[0].name, node: s.node, runBy: s.scheduledBy, dontQueueUntil: nextJobTime, jobSchedule: s._id, domain: s.domain || '' });
+                        await obj.db.addJob({ scriptId: scripts[0]._id, scriptName: scripts[0].name, node: s.node, runBy: s.scheduledBy, dontQueueUntil: nextJobTime, jobSchedule: s._id, domain: s.domain || '', timeLimit: s.timeLimit || 86400 });
                         await obj.db.update(s._id, { nextRun: nextJobTime });
                     }
                 } catch (e) {
@@ -748,7 +754,7 @@ module.exports.scripttask = function (parent) {
         if (endAt != null && (!Number.isFinite(endAt) || endAt <= startAt || endAt > 8640000000000)) throw new Error('The end time must be after the start time.');
         var days = Array.isArray(timing.dayVals) ? timing.dayVals.map(Number).filter(function(day) { return Number.isInteger(day) && day >= 0 && day <= 6; }) : [];
         if (recur === 'weekly' && days.length === 0) throw new Error('Select at least one weekday.');
-        return { recur: recur, interval: interval, daysOfWeek: Array.from(new Set(days)), startAt: startAt, endAt: endAt };
+        return { recur: recur, interval: interval, daysOfWeek: Array.from(new Set(days)), startAt: startAt, endAt: endAt, timeLimit: readTimeLimit(timing.timeLimit) };
     }
 
     function closeJobs(ids, domain, dispatched, user, reason) {
@@ -781,7 +787,7 @@ module.exports.scripttask = function (parent) {
             var job = bySchedule.get(String(schedule._id));
             if (job) return obj.db.update(job._id, { dontQueueUntil: now });
             return obj.db.addJob({ scriptId: script._id, scriptName: script.name, node: schedule.node,
-                runBy: myparent.user.name, domain: domain, jobSchedule: schedule._id, dontQueueUntil: now });
+                runBy: myparent.user.name, domain: domain, jobSchedule: schedule._id, dontQueueUntil: now, timeLimit: schedule.timeLimit || 86400 });
         }));
         return retries.length;
     }
@@ -799,6 +805,15 @@ module.exports.scripttask = function (parent) {
         });
     };
 
+    // Agents with an older module ignore these messages.
+    function tellAgent(agent, action, jobId) {
+        try { if (agent) agent.send(JSON.stringify({ action: 'plugin', plugin: 'scripttask', pluginaction: action, jobId: String(jobId) })); } catch (e) { }
+    }
+
+    function readTimeLimit(value) {
+        return TIME_LIMITS.includes(Number(value)) ? Number(value) : 3600;
+    }
+
     obj.serveraction = function(command, myparent, grandparent) {
         var action = command.pluginaction;
 
@@ -814,12 +829,27 @@ module.exports.scripttask = function (parent) {
                 }).catch(function(e) { console.log('PLUGIN: ScriptTask: Failed to provide script.', e); });
                 return;
             }
+            if (action == 'jobStarted') {
+                obj.db.get(command.jobId).then(function(jobs) {
+                    if (jobs.length != 1 || jobs[0].type != 'job' || jobs[0].node != myparent.dbNodeKey) return;
+                    // Canceled or deleted while the message was on its way.
+                    if (jobs[0].completeTime != null) { tellAgent(myparent, 'stopJob', command.jobId); return; }
+                    if (jobs[0].startTime == null) return obj.db.update(jobs[0]._id, { startTime: Math.floor(Date.now() / 1000) });
+                }).catch(function(e) { console.log('PLUGIN: ScriptTask: Failed to record a started job.', e); });
+                return;
+            }
             if (action == 'jobComplete') {
                 obj.db.get(command.jobId).then(function(jobs) {
-                    if (jobs.length != 1 || jobs[0].node != myparent.dbNodeKey || String(jobs[0].scriptId) != String(command.scriptId) || jobs[0].completeTime != null) return;
+                    if (jobs.length != 1 || jobs[0].node != myparent.dbNodeKey || String(jobs[0].scriptId) != String(command.scriptId) || jobs[0].completeTime != null) { tellAgent(myparent, 'jobStored', command.jobId); return; }
                     var completeTime = Math.floor(Date.now() / 1000);
-                    return obj.db.completeJob(command.jobId, { completeTime: completeTime, returnVal: command.retVal, errorVal: command.errVal, dispatchTime: command.dispatchTime })
+                    // A result that waited for a connection keeps the time the script ended.
+                    if (Number.isInteger(command.endTime) && command.endTime < completeTime && command.endTime >= (jobs[0].startTime || jobs[0].dispatchTime || completeTime)) completeTime = command.endTime;
+                    var changes = { completeTime: completeTime, returnVal: command.retVal, errorVal: command.errVal, exitCode: Number.isInteger(command.exitCode) ? command.exitCode : null };
+                    if (jobs[0].dispatchTime == null) changes.dispatchTime = command.dispatchTime;
+                    if (['timeout', 'interrupted', 'stopped'].includes(command.jobState)) changes.jobState = command.jobState;
+                    return obj.db.completeJob(command.jobId, changes)
                         .then(function(update) {
+                            tellAgent(myparent, 'jobStored', command.jobId);
                             if (!update.modifiedCount) return;
                             if (jobs[0].jobSchedule == null) return;
                             return obj.db.update(jobs[0].jobSchedule, { lastRun: completeTime, lastOutcome: command.errVal != null ? 'error' : 'reported' })
@@ -884,7 +914,7 @@ module.exports.scripttask = function (parent) {
                             var seconds = Number(command.expiresIn);
                             var expiresAt = [3600, 86400, 604800].includes(seconds) ? Math.floor(Date.now() / 1000) + seconds : null;
                             Promise.all(nodes.map(function(nodeId) {
-                                return obj.db.addJob({ scriptId: script._id, scriptName: script.name, node: nodeId, runBy: user.name, domain: domain, expiresAt: expiresAt });
+                                return obj.db.addJob({ scriptId: script._id, scriptName: script.name, node: nodeId, runBy: user.name, domain: domain, expiresAt: expiresAt, timeLimit: readTimeLimit(command.timeLimit) });
                             })).then(function() {
                                 obj.resetQueueTimer(); obj.queueRun();
                                 result(true, 'Queued on ' + nodes.length + ' device' + (nodes.length == 1 ? '.' : 's.') + skippedText, { queued: nodes.length, skipped: skipped });
@@ -951,11 +981,14 @@ module.exports.scripttask = function (parent) {
                     var jobs = await obj.db.getOpenJobs(domain, requested);
                     var visible = await obj.filterVisibleRows(user, jobs);
                     var selected = visible.map(function(job) { return job._id; });
-                    return closeJobs(selected, domain, dispatched, user, dispatched ? 'Retries stopped' : 'Canceled in queue');
+                    return closeJobs(selected, domain, dispatched, user, dispatched ? 'Stopped' : 'Canceled in queue').then(function(update) {
+                        if (dispatched) visible.forEach(function(job) { if (job.dispatchTime != null) tellAgent(obj.meshServer.webserver.wsagents[job.node], 'stopJob', job._id); });
+                        return update;
+                    });
                 });
                 var count = update.modifiedCount, skipped = requested.length - count;
                 if (!count) { result(false, 'The selected jobs are no longer available for this action.'); return; }
-                var message = (dispatched ? 'Stopped retries for ' : 'Canceled ') + count + (count === 1 ? ' job.' : ' jobs.');
+                var message = (dispatched ? 'Stopped ' : 'Canceled ') + count + (count === 1 ? ' job.' : ' jobs.');
                 if (skipped) message += ' ' + skipped + (skipped === 1 ? ' job was' : ' jobs were') + ' unavailable.';
                 result(true, message);
             });
