@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Known Issues]
 - Please submit issues via [GitHub](https://github.com/maxdorx/MeshCentral-ScriptTask/issues).
 
+## [2.1.0] - 2026-12-23
+### Added
+- **Save results** for each run and schedule: all results, or only failures. With **Only failures**, successful devices are still counted and listed, but their output is not saved.
+- **Clear activity** in Settings deletes all finished runs. Runs with waiting or running devices are kept.
+### Changed
+- Skipped devices are saved as a list on the run instead of one result each, so frequent schedules need much less space.
+### Fixed
+- Devices that were deleted from MeshCentral no longer keep a run waiting.
+
 ## [2.0.1] - 2026-12-23
 ### Changed
 - Changing a schedule to skip offline devices, or deleting it, also cancels its devices that still wait from earlier runs.

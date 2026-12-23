@@ -35,7 +35,7 @@ Each device also has a **ScriptTask** tab under **Plugins** on its own page.
 1. Select **Run** next to the script.
 2. Choose devices, device groups or tags. Only devices that can run the script are listed.
 3. Enter the values the script asks for, if any.
-4. Choose now, a set time or a repeating schedule. You can also set the time limit, what happens with offline devices, and whether an email is sent.
+4. Choose now, a set time or a repeating schedule. You can also set the time limit, what happens with offline devices, which results are saved, and whether an email is sent.
 5. Check the summary and start.
 
 | Status | Meaning |
@@ -76,7 +76,8 @@ Results are only shown for devices the user can see. A script only runs on devic
 ## Storage
 
 - Data is kept in `meshcentral-data/plugin-scripttask.db` (NeDB) or in the `plugin_scripttask` collection (MongoDB), separately for each MeshCentral domain.
-- Results are kept for 90 days. This can be changed in **Settings**.
+- Results are kept for 90 days. This can be changed in **Settings**, where **Clear activity** deletes all finished runs.
+- For schedules that run often, set **Save results** to **Only failures**. Successful devices are still counted and listed, but their output is not saved.
 - The script and output files on a device are removed after each run. Output of more than 512 KB is shortened.
 
 ## Upgrade from version 1

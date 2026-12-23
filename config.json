@@ -1,7 +1,7 @@
 {
   "name": "ScriptTask",
   "shortName": "scripttask",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "author": "Ryan Blenis; modernized by maxdorx",
   "description": "Run and schedule PowerShell, Batch and Bash scripts on many devices, with full results for each one",
   "hasAdminPanel": true,

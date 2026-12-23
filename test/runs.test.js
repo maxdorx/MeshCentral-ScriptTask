@@ -20,9 +20,9 @@ test('a run shows output, error text and exit code for every device', async () =
 
 test('offline devices are skipped or expire, and silent devices are closed', async () => {
     const m = await mesh(), { id } = await m.script();
-    await m.ask('start', { script: id, picks: ['c'], wait: 0 }); assert.equal(m.rows.find((r) => r.type === 'job').status, 'skipped');
+    await m.ask('start', { script: id, picks: ['c'], wait: 0 }); assert.ok(!m.rows.some((r) => r.type === 'job'), 'no record per skipped device'); assert.deepEqual((await m.ask('load')).runs[0].c, { ok: 0, no: 0, go: 0, wa: 0, other: 1 });
     await m.ask('start', { script: id, picks: ['a', 'c'], wait: 1 });
-    const [, sentJob, waiting] = m.rows.filter((r) => r.type === 'job'); waiting.expiresAt = now() - 1; sentJob.dispatchTime = now() - 9 * 86400;
+    const [sentJob, waiting] = m.rows.filter((r) => r.type === 'job'); waiting.expiresAt = now() - 1; sentJob.dispatchTime = now() - 9 * 86400;
     await m.plugin.queueRun(); assert.equal(waiting.jobState, 'expired'); assert.equal(sentJob.status, 'interrupted'); assert.ok(m.rows.filter((r) => r.type === 'run').every((r) => r.finishedAt));
 });
 
@@ -100,6 +100,28 @@ test('a schedule that skips offline devices, or is deleted, leaves no device wai
     assert.deepEqual(jobs().map((j) => [j.node, j.status]), [['a', 'canceled'], ['b', null], ['c', 'canceled'], ['c', null]], 'a started device and other runs are left alone');
     await m.ask('saveSchedule', { ...base, id: s }); await runNow(); assert.match((await m.ask('deleteSchedule', { id: s })).message, /2 waiting devices canceled/);
     assert.equal((await m.ask('run', { id: manual.id })).jobs[0].status, 'waiting');
+});
+
+test('only failures: successful devices are listed without a result', async () => {
+    const m = await mesh(), { id } = await m.script(), run = await m.ask('start', { script: id, picks: ['a', 'b', 'c'], wait: 0, save: 'failed' });
+    await m.ask('load'); await m.finish('a'); await m.finish('b', { errVal: 'bad', exitCode: 2 });
+    assert.deepEqual(m.rows.filter((r) => r.type === 'job').map((j) => j.node), ['b']);
+    const view = async () => (await m.ask('run', { id: run.id })).jobs.map((j) => [j.name, j.status]), counts = async () => (await m.ask('load')).runs[0].c;
+    assert.deepEqual(await view(), [['PC-A', 'ok'], ['PC-B', 'failed'], ['PC-C', 'skipped']]); assert.deepEqual(await counts(), { ok: 1, no: 1, go: 0, wa: 0, other: 1 });
+    await m.ask('retryRun', { id: run.id }); await m.finish('b'); assert.deepEqual(await counts(), { ok: 2, no: 0, go: 0, wa: 0, other: 1 }); assert.equal((await view())[1][1], 'ok');
+    const csv = await m.plugin.runs.csv(m.admin, ''); assert.match(csv, /"PC-A","Succeeded"/); assert.match(csv, /"PC-C","Skipped"/); assert.deepEqual((await m.ask('run', { id: run.id }, m.helper)).jobs.map((j) => j.name), ['PC-A', 'PC-B']);
+});
+
+test('clear activity keeps scripts, schedules and open runs', async () => {
+    const m = await mesh(), { id } = await m.script(); await m.ask('saveSchedule', { script: id, picks: ['a'], recur: 'daily', startAt: now() + 600 });
+    await m.ask('start', { script: id, picks: ['a'] }); await m.finish('a'); await m.ask('start', { script: id, picks: ['c'], wait: 7 }); await m.ask('load');
+    await assert.rejects(m.ask('clearActivity', {}, m.helper), /permission/); assert.match((await m.ask('clearActivity')).message, /1 finished run deleted/);
+    const s = await m.ask('load'); assert.deepEqual([s.runs.length, s.runs[0].c.wa, s.scripts.length, s.schedules.length], [1, 1, 1, 1]); assert.equal(m.rows.filter((r) => r.type === 'job').length, 1);
+});
+
+test('devices that were deleted from MeshCentral do not wait forever', async () => {
+    const m = await mesh(), { id } = await m.script(), run = await m.ask('start', { script: id, picks: ['a', 'c'], wait: 7 }); await m.finish('a');
+    m.nodes.splice(m.nodes.findIndex((n) => n._id === 'c'), 1); await m.plugin.queueRun(); assert.ok(m.rows.find((r) => r._id === run.id).finishedAt); assert.equal(m.rows.find((r) => r.node === 'c').jobState, 'deleted');
 });
 
 test('email: only when asked, once per run, through the MeshCentral mail server', async () => {

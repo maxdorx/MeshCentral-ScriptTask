@@ -69,15 +69,32 @@ module.exports.CreateDB = function(meshserver) {
             return obj.scriptFile.updateMany({ type: 'run', scriptId: String(script._id) }, { $set: { scriptName: name } });
         };
         obj.getRuns = function(domain, limit) {
-            return obj.scriptFile.find(obj.withDomain({ type: 'run' }, domain)).sort({ at: -1 }).limit(limit).project({ vals: 0 }).toArray();
+            return obj.scriptFile.find(obj.withDomain({ type: 'run' }, domain)).sort({ at: -1 }).limit(limit).project({ vals: 0, skipped: 0, succeeded: 0 }).toArray();
         };
         // Device and status of every job, kept in memory: the page shows the counts of
         // hundreds of runs, and reading all their jobs each time would be slow. It is
         // read again after 10 minutes, for servers that share one database.
         var states = null, loading = null, loadedAt = 0;
+        // Devices without a record of their own: skipped ones, and successful ones of runs
+        // that save only failures. The run has their ids, so a frequent schedule stays small.
+        function keepText(to, value) { if (!to.texts.has(value)) to.texts.set(value, value); return to.texts.get(value); }
+        function addLists(to, run) {
+            var id = String(run._id), lists = to.lists.get(id) || {};
+            ['skipped', 'succeeded'].forEach(function(key) { if (run[key]) lists[key] = run[key].map(function(node) { return keepText(to, node); }); });
+            if (lists.skipped || lists.succeeded) to.lists.set(id, lists);
+        }
+        obj.setRunList = function(runId, key, nodes) {
+            var args = {}; args[key] = nodes;
+            return obj.scriptFile.updateOne({ _id: formatId(runId) }, { $set: args }).then(function() { change(function(all) { addLists(all, Object.assign({ _id: runId }, args)); }); });
+        };
+        obj.removeJobs = function(ids) {
+            return obj.scriptFile.deleteMany({ type: 'job', _id: { $in: ids } }).then(function() {
+                change(function(all) { ids.forEach(function(id) { var entry = all.jobs.get(String(id)); if (entry) { all.jobs.delete(entry.id); all.runs.get(entry.runId).delete(entry.id); } }); });
+            });
+        };
         function addState(to, job) {
             if (job.replaced === true || job.runId == null) return;
-            var entry = { id: String(job._id), runId: String(job.runId), node: job.node, status: job.status || null, dispatchTime: job.dispatchTime || null };
+            var entry = { id: String(job._id), runId: String(job.runId), node: keepText(to, job.node), status: job.status || null, dispatchTime: job.dispatchTime || null };
             to.jobs.set(entry.id, entry);
             if (!to.runs.has(entry.runId)) to.runs.set(entry.runId, new Map());
             to.runs.get(entry.runId).set(entry.id, entry);
@@ -96,20 +113,27 @@ module.exports.CreateDB = function(meshserver) {
         }
         obj.getRunStates = async function(runIds) {
             if (!loading && (!states || Date.now() - loadedAt > 600000)) {
-                loading = obj.scriptFile.find({ type: 'job' }).project({ runId: 1, node: 1, status: 1, dispatchTime: 1, replaced: 1 }).toArray().then(function(jobs) {
-                    var fresh = { jobs: new Map(), runs: new Map() };
+                loading = obj.scriptFile.find({ type: 'job' }).project({ runId: 1, node: 1, status: 1, dispatchTime: 1, replaced: 1 }).toArray().then(async function(jobs) {
+                    var fresh = { jobs: new Map(), runs: new Map(), lists: new Map(), texts: new Map() };
                     jobs.forEach(function(job) { addState(fresh, job); });
+                    (await obj.scriptFile.find({ type: 'run' }).project({ skipped: 1, succeeded: 1 }).toArray()).forEach(function(run) { addLists(fresh, run); });
                     states = fresh; loadedAt = Date.now(); loading = null;
                 }, function(e) { loading = null; throw e; });
             }
             if (loading) await loading;
             var found = [], all = states;
-            runIds.forEach(function(id) { var run = all.runs.get(String(id)); if (run) run.forEach(function(entry) { found.push(entry); }); });
+            runIds.forEach(function(id) {
+                id = String(id);
+                var run = all.runs.get(id), lists = all.lists.get(id) || {};
+                if (run) run.forEach(function(entry) { found.push(entry); });
+                (lists.skipped || []).forEach(function(node) { found.push({ runId: id, node: node, status: 'skipped' }); });
+                (lists.succeeded || []).forEach(function(node) { found.push({ runId: id, node: node, status: 'ok' }); });
+            });
             return found;
         };
         obj.getRunJobs = function(runId) { return obj.scriptFile.find({ type: 'job', runId: String(runId), replaced: { $ne: true } }).toArray(); };
         obj.getOpenJobs = function(query) {
-            return obj.scriptFile.find(Object.assign({ type: 'job', completeTime: null }, query)).project({ runId: 1, node: 1, scheduleId: 1, dispatchTime: 1, startTime: 1, scriptId: 1 }).toArray();
+            return obj.scriptFile.find(Object.assign({ type: 'job', completeTime: null }, query)).project({ runId: 1, node: 1, scheduleId: 1, dispatchTime: 1, startTime: 1, scriptId: 1, domain: 1 }).toArray();
         };
         obj.getNodeJobs = function(nodeId, domain) {
             return obj.scriptFile.find(obj.withDomain({ type: 'job', node: nodeId }, domain)).sort({ queueTime: -1 }).limit(200).toArray();
@@ -150,6 +174,17 @@ module.exports.CreateDB = function(meshserver) {
         obj.saveSettings = async function(domain, values) {
             var found = (await obj.all('settings', domain))[0];
             return found ? obj.update(found._id, values) : obj.add(Object.assign({ type: 'settings', domain: domain || '' }, values));
+        };
+        // Deletes every run without waiting or running devices.
+        obj.clearHistory = async function(domain) {
+            var ids = (await obj.scriptFile.find(obj.withDomain({ type: 'run', finishedAt: { $gt: 0 } }, domain)).project({ _id: 1 }).toArray()).map(function(run) { return run._id; });
+            for (var i = 0; i < ids.length; i += 200) {
+                var part = ids.slice(i, i + 200);
+                await obj.scriptFile.deleteMany({ type: 'job', runId: { $in: part.map(String) } });
+                await obj.scriptFile.deleteMany({ type: 'run', _id: { $in: part } });
+            }
+            loadedAt = 0;
+            return ids.length;
         };
         obj.deleteOldHistory = async function(domain, before) {
             var removed = await obj.scriptFile.deleteMany(obj.withDomain({ type: 'job', completeTime: { $gt: 0, $lte: before } }, domain));
