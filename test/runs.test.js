@@ -82,6 +82,26 @@ test('schedules can be paused, run now and only managed with access to all devic
     await assert.rejects(m.ask('saveSchedule', { script: id, picks: ['a'], recur: 'once', startAt: now() - 5 }), /future/);
 });
 
+test('deleted devices and converted schedules do not hide the schedule buttons', async () => {
+    const m = await mesh(), { id } = await m.script(), row = async (user) => (await m.ask('load', {}, user)).schedules[0];
+    await m.ask('saveSchedule', { script: id, name: 'S', picks: ['a', 'b'], recur: 'daily', startAt: now() + 600 });
+    const s = m.rows.find((r) => r.type === 'schedule'); s.picks.push('gone'); s.byId = null; s.by = 'helper';
+    assert.deepEqual([(await row()).manage, (await row()).count], [true, 2]); s.picks.push('c');
+    assert.equal((await row(m.helper)).manage, true, 'the owner, found by name'); s.by = 'admin'; assert.equal((await row(m.helper)).manage, false, 'another user who cannot see every device');
+    s.picks = ['gone']; s.by = 'left'; assert.equal(await row(), undefined); m.admin.siteadmin = 0xFFFFFFFF; assert.equal((await row()).manage, true); await m.ask('deleteSchedule', { id: s._id }); assert.equal(await row(), undefined);
+});
+
+test('a schedule that skips offline devices, or is deleted, leaves no device waiting', async () => {
+    const m = await mesh(), { id } = await m.script(), base = { script: id, name: 'S', picks: ['a', 'b', 'c'], recur: 'daily', interval: 1, startAt: now() + 600, wait: 7 };
+    const runNow = async () => { const s = m.rows.find((r) => r.type === 'schedule'); await m.ask('runSchedule', { id: s._id }); return s._id; }, jobs = () => m.rows.filter((r) => r.type === 'job');
+    await m.ask('saveSchedule', base); const s = await runNow(); await m.agent('b', { pluginaction: 'jobStarted', jobId: jobs()[1]._id, scriptId: id }); delete m.wsagents.a; delete m.wsagents.b;
+    const manual = await m.ask('start', { script: id, picks: ['c'], wait: 7 });
+    assert.match((await m.ask('saveSchedule', { ...base, id: s, wait: 0 })).message, /2 waiting devices canceled/);
+    assert.deepEqual(jobs().map((j) => [j.node, j.status]), [['a', 'canceled'], ['b', null], ['c', 'canceled'], ['c', null]], 'a started device and other runs are left alone');
+    await m.ask('saveSchedule', { ...base, id: s }); await runNow(); assert.match((await m.ask('deleteSchedule', { id: s })).message, /2 waiting devices canceled/);
+    assert.equal((await m.ask('run', { id: manual.id })).jobs[0].status, 'waiting');
+});
+
 test('email: only when asked, once per run, through the MeshCentral mail server', async () => {
     const m = await mesh(), { id } = await m.script(); await m.ask('saveSettings', { mail: 'failed', mailTo: 'it@example.com; ops@example.com', timeLimit: 3600, wait: 7, keep: 90 });
     await m.ask('start', { script: id, picks: ['a'], mail: 'failed' }); await m.finish('a'); assert.equal(m.mails.length, 0);
@@ -97,6 +117,12 @@ test('scripts: versions, unique names, delete protection', async () => {
     await assert.rejects(m.script({ name: 'clean 2' }), /has this name/);
     await m.ask('start', { script: id, picks: ['a'] }); await assert.rejects(m.ask('deleteScript', { id }), /still running/);
     await m.finish('a'); await m.ask('deleteScript', { id }); assert.equal((await m.ask('load')).runs[0].name, 'Clean 2', 'results are kept');
+});
+
+test('only a change of the code makes a version', async () => {
+    const m = await mesh({ rows: [{ _id: 'old', type: 'script', name: 'Old', content: 'a\r\nb', filetype: 'ps1', path: 'Shared', domain: '' }] }), save = (extra) => m.ask('saveScript', { id: 'old', name: 'Old', type: 'ps1', code: 'a\nb', ...extra });
+    await save({ limit: 600, desc: 'x' }); let s = await m.ask('script', { id: 'old' }); assert.deepEqual([s.versions.length, s.limit], [0, 600]);
+    await save({ code: 'c' }); s = await m.ask('script', { id: 'old' }); assert.deepEqual(s.versions.map((v) => [v.n, v.note]), [[2, 'Changed'], [1, 'Original']]);
 });
 
 test('CSV has device names and cannot start formulas', async () => {

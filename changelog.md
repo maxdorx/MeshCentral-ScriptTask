@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Known Issues]
 - Please submit issues via [GitHub](https://github.com/maxdorx/MeshCentral-ScriptTask/issues).
 
+## [2.0.1] - 2026-12-23
+### Changed
+- Changing a schedule to skip offline devices, or deleting it, also cancels its devices that still wait from earlier runs.
+- For a script that restarts the computer, the Run dialog starts with **Skip** for offline devices, so nobody gets a late restart.
+### Fixed
+- The buttons to run, pause, edit and delete a schedule were missing when one of its devices was deleted from MeshCentral.
+- Saving only the details of a script, such as the time limit, no longer adds an entry under **Versions**. The list is shown when the code has at least one earlier version.
+
 ## [2.0.0] - 2026-12-23
 Restart MeshCentral after this update. Scripts, variables, active schedules and results are converted on the first start. Make a backup of the database first: version 1 cannot read schedules from version 2.
 ### Changed

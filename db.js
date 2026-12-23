@@ -109,7 +109,7 @@ module.exports.CreateDB = function(meshserver) {
         };
         obj.getRunJobs = function(runId) { return obj.scriptFile.find({ type: 'job', runId: String(runId), replaced: { $ne: true } }).toArray(); };
         obj.getOpenJobs = function(query) {
-            return obj.scriptFile.find(Object.assign({ type: 'job', completeTime: null }, query)).project({ runId: 1, node: 1, scheduleId: 1, dispatchTime: 1, scriptId: 1 }).toArray();
+            return obj.scriptFile.find(Object.assign({ type: 'job', completeTime: null }, query)).project({ runId: 1, node: 1, scheduleId: 1, dispatchTime: 1, startTime: 1, scriptId: 1 }).toArray();
         };
         obj.getNodeJobs = function(nodeId, domain) {
             return obj.scriptFile.find(obj.withDomain({ type: 'job', node: nodeId }, domain)).sort({ queueTime: -1 }).limit(200).toArray();

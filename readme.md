@@ -48,7 +48,7 @@ Each device also has a **ScriptTask** tab under **Plugins** on its own page.
 | Skipped | The device was offline, or did not come online in time. |
 | Canceled | A user canceled the run. |
 
-Schedules for a device group or tag include devices that are added later. A schedule runs with the rights of the user who saved it last.
+Schedules for a device group or tag include devices that are added later. A schedule runs with the rights of the user who saved it last. Changing a schedule to skip offline devices, or deleting it, cancels its devices that still wait from earlier runs.
 
 ## Values and variables
 
