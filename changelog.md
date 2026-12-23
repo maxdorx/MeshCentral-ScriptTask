@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Known Issues]
 - Please submit issues via [GitHub](https://github.com/maxdorx/MeshCentral-ScriptTask/issues).
 
+## [2.2.0] - 2026-12-23
+### Added
+- Select several scripts under **Scripts**, or several runs under **Activity**, and delete them at once. Scripts and runs with waiting or running devices are kept.
+- **Delete** on the page of a finished run.
+### Changed
+- **Last run** of a script stays correct after its results are deleted.
+### Fixed
+- Results past the retention time are deleted one whole run at a time. Before, a run could lose part of its results.
+- **Clear activity** also ends jobs of devices that were deleted from MeshCentral, and says how many runs were kept.
+
 ## [2.1.0] - 2026-12-23
 ### Added
 - **Save results** for each run and schedule: all results, or only failures. With **Only failures**, successful devices are still counted and listed, but their output is not saved.

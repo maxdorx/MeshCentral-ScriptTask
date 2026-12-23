@@ -119,6 +119,21 @@ test('clear activity keeps scripts, schedules and open runs', async () => {
     const s = await m.ask('load'); assert.deepEqual([s.runs.length, s.runs[0].c.wa, s.scripts.length, s.schedules.length], [1, 1, 1, 1]); assert.equal(m.rows.filter((r) => r.type === 'job').length, 1);
 });
 
+test('several scripts or runs can be deleted at once; active ones are kept', async () => {
+    const m = await mesh(), one = (await m.script()).id, two = (await m.script({ name: 'Two' })).id, three = (await m.script({ name: 'Three' })).id; assert.equal((await m.ask('load')).scripts[0].last, null);
+    const r1 = await m.ask('start', { script: one, picks: ['a'] }); await m.finish('a'); const r2 = await m.ask('start', { script: two, picks: ['c'], wait: 7 });
+    for (const request of ['deleteScripts', 'deleteRuns']) await assert.rejects(m.ask(request, { ids: [one, r1.id] }, m.helper), /permission/);
+    assert.match((await m.ask('deleteRuns', { ids: [r1.id, r2.id] })).message, /1 run deleted\. 1 run kept/); await assert.rejects(m.ask('deleteRuns', { ids: [r2.id] }), /still waiting/);
+    let s = await m.ask('load'); assert.deepEqual(s.runs.map((r) => r.id), [r2.id]); assert.ok(s.scripts.find((x) => x.id === one).last > 0, 'the last run time is kept');
+    assert.match((await m.ask('deleteScripts', { ids: [one, two, three] })).message, /2 scripts deleted\. Still running or waiting for devices: Two\./); s = await m.ask('load'); assert.deepEqual(s.scripts.map((x) => x.name), ['Two']);
+});
+
+test('old results are deleted per run, and clearing also ends jobs of deleted devices', async () => {
+    const m = await mesh(), { id } = await m.script(), run = await m.ask('start', { script: id, picks: ['a', 'c'], wait: 7 }); await m.finish('a');
+    m.rows.find((r) => r.type === 'job' && r.node === 'a').completeTime = now() - 200 * 86400; await m.plugin.runs.clean(); assert.equal((await m.ask('run', { id: run.id })).jobs.length, 2, 'an open run stays complete');
+    await m.plugin.queueRun(); m.nodes.splice(m.nodes.findIndex((n) => n._id === 'c'), 1); assert.match((await m.ask('clearActivity')).message, /^1 finished run deleted\.$/);
+});
+
 test('devices that were deleted from MeshCentral do not wait forever', async () => {
     const m = await mesh(), { id } = await m.script(), run = await m.ask('start', { script: id, picks: ['a', 'c'], wait: 7 }); await m.finish('a');
     m.nodes.splice(m.nodes.findIndex((n) => n._id === 'c'), 1); await m.plugin.queueRun(); assert.ok(m.rows.find((r) => r._id === run.id).finishedAt); assert.equal(m.rows.find((r) => r.node === 'c').jobState, 'deleted');
@@ -137,8 +152,8 @@ test('scripts: versions, unique names, delete protection', async () => {
     let s = await m.ask('script', { id }); assert.deepEqual([s.versions.map((v) => v.n), s.folder], [[2, 1], 'Care/Weekly']); assert.equal((await m.ask('version', { id: s.versions[1].id })).code, '"hi"');
     await m.ask('saveScript', { id, name: 'Clean 2', type: 'ps1', code: '"two"' }); s = await m.ask('script', { id }); assert.equal(s.versions.length, 2, 'a new name is not a new version');
     await assert.rejects(m.script({ name: 'clean 2' }), /has this name/);
-    await m.ask('start', { script: id, picks: ['a'] }); await assert.rejects(m.ask('deleteScript', { id }), /still running/);
-    await m.finish('a'); await m.ask('deleteScript', { id }); assert.equal((await m.ask('load')).runs[0].name, 'Clean 2', 'results are kept');
+    await m.ask('start', { script: id, picks: ['a'] }); await assert.rejects(m.ask('deleteScripts', { ids: [id] }), /still running/i);
+    await m.finish('a'); await m.ask('deleteScripts', { ids: [id] }); assert.equal((await m.ask('load')).runs[0].name, 'Clean 2', 'results are kept');
 });
 
 test('only a change of the code makes a version', async () => {

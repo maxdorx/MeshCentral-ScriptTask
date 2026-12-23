@@ -175,21 +175,24 @@ module.exports.CreateDB = function(meshserver) {
             var found = (await obj.all('settings', domain))[0];
             return found ? obj.update(found._id, values) : obj.add(Object.assign({ type: 'settings', domain: domain || '' }, values));
         };
-        // Deletes every run without waiting or running devices.
-        obj.clearHistory = async function(domain) {
-            var ids = (await obj.scriptFile.find(obj.withDomain({ type: 'run', finishedAt: { $gt: 0 } }, domain)).project({ _id: 1 }).toArray()).map(function(run) { return run._id; });
-            for (var i = 0; i < ids.length; i += 200) {
-                var part = ids.slice(i, i + 200);
+        // Deletes finished runs with all their results. The scripts remember when they last ran.
+        obj.deleteRuns = async function(query, domain) {
+            var runs = await obj.scriptFile.find(obj.withDomain(Object.assign({ type: 'run', finishedAt: { $gt: 0 } }, query), domain)).project({ scriptId: 1, at: 1 }).toArray(), last = new Map();
+            runs.forEach(function(run) { last.set(run.scriptId, Math.max(run.at || 0, last.get(run.scriptId) || 0)); });
+            for (var entry of last) {
+                var script = await obj.one(entry[0], 'script', domain);
+                if (script && !(script.lastRun >= entry[1])) await obj.update(script._id, { lastRun: entry[1] });
+            }
+            for (var i = 0; i < runs.length; i += 200) {
+                var part = runs.slice(i, i + 200).map(function(run) { return run._id; });
                 await obj.scriptFile.deleteMany({ type: 'job', runId: { $in: part.map(String) } });
                 await obj.scriptFile.deleteMany({ type: 'run', _id: { $in: part } });
             }
-            loadedAt = 0;
-            return ids.length;
+            if (runs.length) loadedAt = 0;
+            return runs.length;
         };
-        obj.deleteOldHistory = async function(domain, before) {
-            var removed = await obj.scriptFile.deleteMany(obj.withDomain({ type: 'job', completeTime: { $gt: 0, $lte: before } }, domain));
-            if (removed && removed.deletedCount) loadedAt = 0;
-            return obj.scriptFile.deleteMany(obj.withDomain({ type: 'run', finishedAt: { $gt: 0, $lte: before } }, domain));
+        obj.idList = function(ids) {
+            return ids.map(function(id) { try { return formatId(String(id)); } catch (e) { return null; } }).filter(function(id) { return id != null; });
         };
         obj.getVariables = function(limiters, domain) {
             return obj.scriptFile.find(obj.withDomain({ type: 'variable', name: { $in: limiters.names }, $or: [
